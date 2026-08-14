@@ -161,7 +161,7 @@ Item {
 
     Timer {
         interval: 10000
-        running: !shell.isIdle
+        running: true
         repeat: true
         triggeredOnStart: true
         onTriggered: {
