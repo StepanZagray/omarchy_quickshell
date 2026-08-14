@@ -39,61 +39,66 @@ var base = [
 // bindings can still chain `.glyph`/`.sub` reads via `({}).foo`.
 function buildDyn(n) {
     if (!n) return ({});
-    const chargingTag = n.batState === "Charging"    ? " · CHARGING"
-                      : n.batState === "Full"        ? " · FULL"
-                      : n.batState === "Not charging" ? " · PLUGGED"
+    const power = n.powerState;
+    const audio = n.audioState;
+    const connectivity = n.connectivityState;
+    const display = n.displayState;
+    const system = n.systemStateModel;
+    const chargingTag = power.batState === "Charging"    ? " · CHARGING"
+                      : power.batState === "Full"        ? " · FULL"
+                      : power.batState === "Not charging" ? " · PLUGGED"
                       : "";
     return {
         battery: {
-            glyph: n.batteryIcon(),
+            glyph: power.batteryIcon(),
             label: "BATTERY",
-            sub: n.batVal + "%" + chargingTag
-                 + (n.batPower >= 0.05
-                    ? "  " + n.batPower.toFixed(1) + "W"
+            sub: power.batVal + "%" + chargingTag
+                 + (power.batPower >= 0.05
+                    ? "  " + power.batPower.toFixed(1) + "W"
                     : ""),
-            tone: n.batVal <= 10 ? n.seal
-                                 : n.batVal <= 20 ? n.indigo
-                                                  : n.ink
+            tone: power.batVal <= 10 ? n.seal
+                                     : power.batVal <= 20 ? n.indigo
+                                                          : n.ink
         },
         audio: {
-            glyph: n.audioIcon,
+            glyph: audio.audioIcon,
             label: "AUDIO",
-            sub: n.audioMuted ? "MUTED" : (n.audioVol + "%"),
-            tone: n.audioMuted ? n.seal : n.ink
+            sub: audio.audioMuted ? "MUTED" : (audio.audioVol + "%"),
+            tone: audio.audioMuted ? n.seal : n.ink
         },
         network: {
-            glyph: n.netIcon,
-            label: n.netKind === "wifi" ? "WI-FI"
-                   : n.netKind === "eth"  ? "ETHERNET"
-                                          : "OFFLINE",
-            sub: n.netKind === "wifi"
-                 ? ((n.wifiSsid || "(hidden)") + " · " + n.wifiSignal + "%")
-                 : n.netKind === "eth" ? "CONNECTED" : "—",
-            tone: n.netKind === "none" ? n.inkDeep : n.ink
+            glyph: connectivity.netIcon,
+            label: connectivity.netKind === "wifi" ? "WI-FI"
+                   : connectivity.netKind === "eth"  ? "ETHERNET"
+                                                     : "OFFLINE",
+            sub: connectivity.netKind === "wifi"
+                 ? ((connectivity.wifiSsid || "(hidden)") + " · " + connectivity.wifiSignal + "%")
+                 : connectivity.netKind === "eth" ? "CONNECTED" : "—",
+            tone: connectivity.netKind === "none" ? n.inkDeep : n.ink
         },
         bluetooth: {
-            glyph: n.btIcon,
+            glyph: connectivity.btIcon,
             label: "BLUETOOTH",
-            sub: !n.btPowered ? "OFF"
-                              : (n.btCount > 0 ? n.btCount + " CONN" : "ON"),
-            tone: !n.btPowered ? n.inkDeep : n.ink
+            sub: !connectivity.btPowered ? "OFF"
+                                         : (connectivity.btCount > 0 ? connectivity.btCount + " CONN" : "ON"),
+            tone: !connectivity.btPowered ? n.inkDeep : n.ink
         },
         display: {
             glyph: n.icoDisplay,
             label: "DISPLAY",
-            sub: n.brightnessPct + "%"
-                 + (n.warmthK < 6500 ? "  " + n.warmthK + "K" : ""),
-            tone: (n.warmthK < 6500 || n.gammaPct !== 100 || n.brightnessPct < 100)
+            sub: display.brightnessPct + "%"
+                 + (display.warmthK < 6500 ? "  " + display.warmthK + "K" : ""),
+            tone: (display.warmthK < 6500 || display.gammaPct !== 100 || display.brightnessPct < 100)
                   ? n.seal : n.ink
         },
         aether:      { glyph: n.icoAether, label: "AETHER", sub: "THEMES", tone: n.ink },
         cpu: {
             glyph: "󰍛",
             label: "CPU",
-            sub: Math.round(n.cpuVal) + "%",
-            tone: n.cpuVal > 80 ? n.seal : n.ink
+            sub: Math.round(system.cpuVal) + "%",
+            tone: system.cpuVal > 80 ? n.seal : n.ink
         },
-        calendar:    { glyph: "󰃭",          label: "CALENDAR",    sub: n.dd + " " + n.mon, tone: n.ink },
+        calendar:    { glyph: "󰃭",          label: "CALENDAR",    sub: power.dd + " " + power.mon, tone: n.ink },
         screenshots: { glyph: n.icoCamera,  label: "SHOTS",       sub: "BROWSE",           tone: n.ink },
         videos:      { glyph: n.icoFilm,    label: "VIDEOS",      sub: "BROWSE",           tone: n.ink },
         power:       { glyph: n.icoPower,   label: "POWER",       sub: "MENU",             tone: n.ink }

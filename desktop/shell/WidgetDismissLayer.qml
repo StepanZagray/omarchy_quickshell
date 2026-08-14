@@ -7,8 +7,8 @@ PanelWindow {
 
     required property var root
     property string shellScreenName: ""
-    readonly property string activeScreen: root.popupAnchorScreen || root.focusedScreenName()
-    readonly property bool widgetOpen: root.calendarVisible || root.mediaVisible || root.powerMenuVisible
+    readonly property string activeScreen: root.chromeState.popupAnchorScreen || root.chromeState.focusedScreenName()
+    readonly property bool widgetOpen: root.calendarState.calendarVisible || root.mediaState.mediaVisible || root.powerMenuVisible
 
     visible: false
     color: "transparent"
@@ -43,8 +43,8 @@ PanelWindow {
             acceptedButtons: Qt.AllButtons
             preventStealing: true
             onPressed: {
-                dismissLayer.root.calendarVisible = false;
-                dismissLayer.root.mediaVisible = false;
+                dismissLayer.root.calendarState.calendarVisible = false;
+                dismissLayer.root.mediaState.mediaVisible = false;
                 dismissLayer.root.powerMenuVisible = false;
                 mouse.accepted = true;
             }

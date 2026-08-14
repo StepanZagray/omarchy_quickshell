@@ -10,6 +10,8 @@ Item {
     id: body
     required property var root
     required property var shell
+    property bool showSummary: true
+    property bool closeAfterBlank: true
     width: parent ? parent.width : 0
 
     signal close()
@@ -20,45 +22,67 @@ Item {
         if (!body.shell) return false;
         const r = body.shell;
         const k = event.key;
-        if (k === Qt.Key_Up) {
-            r.displayRow = Math.max(0, r.displayRow - 1);
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            r.displayState.displayRow = Math.max(0, r.displayState.displayRow - 1);
             return true;
         }
-        if (k === Qt.Key_Down || k === Qt.Key_Tab) {
-            r.displayRow = Math.min(6, r.displayRow + 1);
+        if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Tab) {
+            r.displayState.displayRow = Math.min(6, r.displayState.displayRow + 1);
             return true;
         }
-        if (k === Qt.Key_Left) {
-            if      (r.displayRow === 0) r.setWarmth(r.warmthK - 250);
-            else if (r.displayRow === 1) r.setBrightness(r.brightnessPct - 5);
-            else if (r.displayRow === 2) r.setGamma(r.gammaPct - 5);
-            else if (r.displayRow === 3) {
-                const n = r.displayPresets.length;
-                r.selectedPreset = (r.selectedPreset - 1 + n) % n;
+        if (k === Qt.Key_Left || k === Qt.Key_H) {
+            if      (r.displayState.displayRow === 0) r.displayState.setWarmth(r.displayState.warmthK - 250);
+            else if (r.displayState.displayRow === 1) r.displayState.setBrightness(r.displayState.brightnessPct - 5);
+            else if (r.displayState.displayRow === 2) r.displayState.setGamma(r.displayState.gammaPct - 5);
+            else if (r.displayState.displayRow === 3) {
+                const n = r.displayState.displayPresets.length;
+                r.displayState.selectedPreset = (r.displayState.selectedPreset - 1 + n) % n;
             }
             return true;
         }
-        if (k === Qt.Key_Right) {
-            if      (r.displayRow === 0) r.setWarmth(r.warmthK + 250);
-            else if (r.displayRow === 1) r.setBrightness(r.brightnessPct + 5);
-            else if (r.displayRow === 2) r.setGamma(r.gammaPct + 5);
-            else if (r.displayRow === 3) {
-                r.selectedPreset = (r.selectedPreset + 1) % r.displayPresets.length;
+        if (k === Qt.Key_Right || k === Qt.Key_L) {
+            if      (r.displayState.displayRow === 0) r.displayState.setWarmth(r.displayState.warmthK + 250);
+            else if (r.displayState.displayRow === 1) r.displayState.setBrightness(r.displayState.brightnessPct + 5);
+            else if (r.displayState.displayRow === 2) r.displayState.setGamma(r.displayState.gammaPct + 5);
+            else if (r.displayState.displayRow === 3) {
+                r.displayState.selectedPreset = (r.displayState.selectedPreset + 1) % r.displayState.displayPresets.length;
             }
             return true;
         }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-            if (r.displayRow === 3) {
-                r.applyPreset(r.displayPresets[r.selectedPreset]);
-            } else if (r.displayRow === 4) {
+            if (r.displayState.displayRow === 3) {
+                r.displayState.applyPreset(r.displayState.displayPresets[r.displayState.selectedPreset]);
+            } else if (r.displayState.displayRow === 4) {
                 r.run("omarchy-launch-editor ~/.config/hypr/monitors.lua");
                 body.close();
-            } else if (r.displayRow === 5) {
-                r.blankScreen();
-                body.close();
-            } else if (r.displayRow === 6) {
-                r.resetDisplay();
+            } else if (r.displayState.displayRow === 5) {
+                r.displayState.blankScreen();
+                if (body.closeAfterBlank) body.close();
+            } else if (r.displayState.displayRow === 6) {
+                r.displayState.resetDisplay();
             }
+            return true;
+        }
+        if (k >= Qt.Key_1 && k <= Qt.Key_4) {
+            const idx = k - Qt.Key_1;
+            if (idx < r.displayState.displayPresets.length) {
+                r.displayState.selectedPreset = idx;
+                r.displayState.applyPreset(r.displayState.displayPresets[idx]);
+            }
+            return true;
+        }
+        if (k === Qt.Key_R) {
+            r.displayState.resetDisplay();
+            return true;
+        }
+        if (k === Qt.Key_B) {
+            r.displayState.blankScreen();
+            if (body.closeAfterBlank) body.close();
+            return true;
+        }
+        if (k === Qt.Key_E) {
+            r.run("omarchy-launch-editor ~/.config/hypr/monitors.lua");
+            body.close();
             return true;
         }
         return false;
@@ -73,10 +97,11 @@ Item {
         spacing: 10
 
         Text {
+            visible: body.showSummary
             text: body.shell
-                  ? Math.round(body.shell.warmthK) + "K  ·  BR " + body.shell.brightnessPct
-                    + "  ·  γ " + Math.round(body.shell.gammaPct)
-                    + "  ·  " + body.shell.monitorRate.toFixed(0) + "HZ"
+                  ? Math.round(body.shell.displayState.warmthK) + "K  ·  BR " + body.shell.displayState.brightnessPct
+                    + "  ·  γ " + Math.round(body.shell.displayState.gammaPct)
+                    + "  ·  " + body.shell.displayState.monitorRate.toFixed(0) + "HZ"
                   : ""
             color: body.root.inkDeep
             font.family: body.root.mono
@@ -95,18 +120,18 @@ Item {
                 root: body.root
                 width: col.width
                 label: modelData.label
-                value: body.shell ? body.shell[modelData.valKey] : 0
+                value: body.shell ? body.shell.displayState[modelData.valKey] : 0
                 minV: modelData.lo
                 maxV: modelData.hi
                 unit: modelData.unit
-                selected: body.shell && body.shell.displayRow === modelData.row
+                selected: body.shell && body.shell.displayState.displayRow === modelData.row
                 onCommit: function(v) {
                     if (!body.shell) return;
-                    if      (modelData.row === 0) body.shell.setWarmth(v);
-                    else if (modelData.row === 1) body.shell.setBrightness(v);
-                    else                          body.shell.setGamma(v);
+                    if      (modelData.row === 0) body.shell.displayState.setWarmth(v);
+                    else if (modelData.row === 1) body.shell.displayState.setBrightness(v);
+                    else                          body.shell.displayState.setGamma(v);
                 }
-                onFocusRequested: if (body.shell) body.shell.displayRow = modelData.row
+                onFocusRequested: if (body.shell) body.shell.displayState.displayRow = modelData.row
             }
         }
 
@@ -119,7 +144,7 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 text: "PRESETS"
-                color: body.shell && body.shell.displayRow === 3 ? body.root.seal : body.root.inkDeep
+                color: body.shell && body.shell.displayState.displayRow === 3 ? body.root.seal : body.root.inkDeep
                 font.family: body.root.mono
                 font.pixelSize: 10
                 font.letterSpacing: 2
@@ -130,19 +155,19 @@ Item {
                 anchors.bottom: parent.bottom
                 spacing: 8
                 Repeater {
-                    model: body.shell ? body.shell.displayPresets : []
+                    model: body.shell ? body.shell.displayState.displayPresets : []
                     delegate: QuickButton {
                         required property var modelData
                         required property int index
                         root: body.root
                         label: modelData.label
                         padH: 12
-                        selected: body.shell && body.shell.selectedPreset === index
+                        selected: body.shell && body.shell.displayState.selectedPreset === index
                         onClicked: {
                             if (!body.shell) return;
-                            body.shell.selectedPreset = index;
-                            body.shell.displayRow = 3;
-                            body.shell.applyPreset(modelData);
+                            body.shell.displayState.selectedPreset = index;
+                            body.shell.displayState.displayRow = 3;
+                            body.shell.displayState.applyPreset(modelData);
                         }
                     }
                 }
@@ -155,8 +180,8 @@ Item {
             width: parent.width
             elide: Text.ElideRight
             text: body.shell
-                  ? "MONITOR · " + body.shell.monitorName + " · " + body.shell.monitorRes
-                    + " · ×" + body.shell.monitorScale.toFixed(2)
+                  ? "MONITOR · " + body.shell.displayState.monitorName + " · " + body.shell.displayState.monitorRes
+                    + " · ×" + body.shell.displayState.monitorScale.toFixed(2)
                   : ""
             color: body.root.inkDeep
             font.family: body.root.mono
@@ -173,10 +198,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 label: "EDIT MONITORS"
                 padH: 12
-                selected: body.shell && body.shell.displayRow === 4
+                selected: body.shell && body.shell.displayState.displayRow === 4
                 onClicked: {
                     if (!body.shell) return;
-                    body.shell.displayRow = 4;
+                    body.shell.displayState.displayRow = 4;
                     body.shell.run("omarchy-launch-editor ~/.config/hypr/monitors.lua");
                     body.close();
                 }
@@ -188,11 +213,11 @@ Item {
                 glyph: body.shell ? body.shell.icoPower : ""
                 label: "BLANK"
                 padH: 12
-                selected: body.shell && body.shell.displayRow === 5
+                selected: body.shell && body.shell.displayState.displayRow === 5
                 onClicked: {
                     if (!body.shell) return;
-                    body.shell.displayRow = 5;
-                    body.shell.blankScreen();
+                    body.shell.displayState.displayRow = 5;
+                    body.shell.displayState.blankScreen();
                     body.close();
                 }
             }
@@ -202,11 +227,11 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 label: "RESET"
                 padH: 12
-                selected: body.shell && body.shell.displayRow === 6
+                selected: body.shell && body.shell.displayState.displayRow === 6
                 onClicked: {
                     if (!body.shell) return;
-                    body.shell.displayRow = 6;
-                    body.shell.resetDisplay();
+                    body.shell.displayState.displayRow = 6;
+                    body.shell.displayState.resetDisplay();
                 }
             }
         }

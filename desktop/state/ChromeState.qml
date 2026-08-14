@@ -68,9 +68,9 @@ Item {
         if (!root.focusedMonitorName || !root.popupAnchorScreen)
             return ;
 
-        if ((shell.calendarVisible || shell.mediaVisible || shell.powerMenuVisible) && root.focusedMonitorName !== root.popupAnchorScreen) {
-            shell.calendarVisible = false;
-            shell.mediaVisible = false;
+        if ((shell.calendarState.calendarVisible || shell.mediaState.mediaVisible || shell.powerMenuVisible) && root.focusedMonitorName !== root.popupAnchorScreen) {
+            shell.calendarState.calendarVisible = false;
+            shell.mediaState.mediaVisible = false;
             shell.powerMenuVisible = false;
         }
     }

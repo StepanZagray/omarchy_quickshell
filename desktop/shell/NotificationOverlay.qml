@@ -10,8 +10,8 @@ PanelWindow {
     required property var root
     property string shellScreenName: ""
     property bool fallbackScreen: false
-    readonly property bool activeScreen: root.focusedMonitorName.length > 0
-                                         ? root.focusedMonitorName === shellScreenName
+    readonly property bool activeScreen: root.chromeState.focusedMonitorName.length > 0
+                                         ? root.chromeState.focusedMonitorName === shellScreenName
                                          : fallbackScreen
 
     visible: activeScreen
@@ -34,8 +34,8 @@ PanelWindow {
         anchors.top: parent.top
         anchors.topMargin: overlay.root.barInset + overlay.root.popupAnchorGap
         anchors.right: parent.right
-        anchors.rightMargin: overlay.root.frameThickness + overlay.root.popupAnchorGap
-        width: parent.width - overlay.root.frameThickness - overlay.root.popupAnchorGap * 2
+        anchors.rightMargin: overlay.root.chromeState.frameThickness + overlay.root.popupAnchorGap
+        width: parent.width - overlay.root.chromeState.frameThickness - overlay.root.popupAnchorGap * 2
         spacing: overlay.root.space2
 
         Repeater {

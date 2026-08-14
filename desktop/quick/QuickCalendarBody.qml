@@ -15,46 +15,82 @@ Item {
     signal close()
 
     implicitHeight: col.implicitHeight + 8
+    property int preferredDay: 0
+
+    function selectRelative(delta) {
+        if (!body.shell) return;
+        const state = body.shell.calendarState;
+        const cells = state.calendarCells;
+        let firstDay = 0;
+        let lastDay = 0;
+        for (let i = 0; i < cells.length; i++) {
+            if (cells[i].day === 0) continue;
+            if (firstDay === 0) firstDay = cells[i].day;
+            lastDay = cells[i].day;
+        }
+        if (lastDay === 0) return;
+        const selected = state.selectedDay > 0
+            ? state.selectedDay
+            : (state.calendarMonthOffset === 0 ? (new Date()).getDate() : firstDay);
+        state.selectedDay = Math.max(firstDay, Math.min(lastDay, selected + delta));
+        body.preferredDay = state.selectedDay;
+    }
+
+    function changeMonth(delta) {
+        if (!body.shell) return;
+        const state = body.shell.calendarState;
+        const wantedDay = body.preferredDay > 0 ? body.preferredDay : Math.max(1, state.selectedDay);
+        state.calendarMonthOffset += delta;
+        state.calendarTick++;
+        let lastDay = 1;
+        const cells = state.calendarCells;
+        for (let i = 0; i < cells.length; i++)
+            if (cells[i].day > lastDay) lastDay = cells[i].day;
+        body.preferredDay = wantedDay;
+        state.selectedDay = Math.min(wantedDay, lastDay);
+    }
+
+    function selectToday() {
+        if (!body.shell) return;
+        const state = body.shell.calendarState;
+        const today = (new Date()).getDate();
+        state.calendarMonthOffset = 0;
+        state.calendarTick++;
+        state.selectedDay = today;
+        body.preferredDay = today;
+    }
 
     // selectedDay (1..31) lives on nav; kbdHandle moves it.
     function kbdHandle(event) {
         if (!body.shell) return false;
         const r = body.shell;
         const k = event.key;
-        const cells = r.calendarCells;
-        // Build a list of valid days in this month for clamping.
-        const days = [];
-        for (let i = 0; i < cells.length; i++)
-            if (cells[i].day !== 0) days.push(cells[i].day);
-        if (days.length === 0) return false;
-        const cur = r.selectedDay > 0 ? r.selectedDay : days[0];
-        if (k === Qt.Key_Left) {
-            r.selectedDay = Math.max(days[0], cur - 1);
+        if (k === Qt.Key_Left || k === Qt.Key_H) {
+            body.selectRelative(-1);
             return true;
         }
-        if (k === Qt.Key_Right) {
-            r.selectedDay = Math.min(days[days.length - 1], cur + 1);
+        if (k === Qt.Key_Right || k === Qt.Key_L) {
+            body.selectRelative(1);
             return true;
         }
-        if (k === Qt.Key_Up) {
-            r.selectedDay = Math.max(days[0], cur - 7);
+        if (k === Qt.Key_Up || k === Qt.Key_K) {
+            body.selectRelative(-7);
             return true;
         }
-        if (k === Qt.Key_Down || k === Qt.Key_Tab) {
-            r.selectedDay = Math.min(days[days.length - 1], cur + 7);
+        if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Tab) {
+            body.selectRelative(7);
             return true;
         }
         if (k === Qt.Key_PageUp) {
-            r.calendarMonthOffset--; r.calendarTick++; r.selectedDay = 0;
+            body.changeMonth(-1);
             return true;
         }
         if (k === Qt.Key_PageDown) {
-            r.calendarMonthOffset++; r.calendarTick++; r.selectedDay = 0;
+            body.changeMonth(1);
             return true;
         }
         if (k === Qt.Key_Home) {
-            r.calendarMonthOffset = 0; r.calendarTick++;
-            r.selectedDay = (new Date()).getDate();
+            body.selectToday();
             return true;
         }
         return false;
@@ -74,8 +110,8 @@ Item {
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: (body.shell ? body.shell.calendarMonthName : "")
-                      + "  ·  " + (body.shell ? body.shell.calendarYear : "")
+                text: (body.shell ? body.shell.calendarState.calendarMonthName : "")
+                      + "  ·  " + (body.shell ? body.shell.calendarState.calendarYear : "")
                 color: body.root.ink
                 font.family: body.root.mono
                 font.pixelSize: 12
@@ -91,9 +127,7 @@ Item {
                     text: "‹"
                     onTriggered: {
                         if (!body.shell) return;
-                        body.shell.calendarMonthOffset--;
-                        body.shell.calendarTick++;
-                        body.shell.selectedDay = 0;
+                        body.changeMonth(-1);
                     }
                 }
                 CalendarChevron {
@@ -103,9 +137,7 @@ Item {
                     font.pixelSize: 19
                     onTriggered: {
                         if (!body.shell) return;
-                        body.shell.calendarMonthOffset = 0;
-                        body.shell.calendarTick++;
-                        body.shell.selectedDay = (new Date()).getDate();
+                        body.selectToday();
                     }
                 }
                 CalendarChevron {
@@ -113,9 +145,7 @@ Item {
                     text: "›"
                     onTriggered: {
                         if (!body.shell) return;
-                        body.shell.calendarMonthOffset++;
-                        body.shell.calendarTick++;
-                        body.shell.selectedDay = 0;
+                        body.changeMonth(1);
                     }
                 }
             }
@@ -151,7 +181,7 @@ Item {
             columnSpacing: 0
             width: parent.width
             Repeater {
-                model: body.shell ? body.shell.calendarCells : []
+                model: body.shell ? body.shell.calendarState.calendarCells : []
                 delegate: Item {
                     id: dayCell
                     required property var modelData
@@ -165,7 +195,7 @@ Item {
                     readonly property bool isToday: modelData.today
                     readonly property bool isSelected: isCurrentMonth
                                                        && body.shell
-                                                       && body.shell.selectedDay === modelData.day
+                                                       && body.shell.calendarState.selectedDay === modelData.day
 
                     readonly property color textColor: {
                         if (isToday) return body.root.seal.hsvValue < 0.5 ? body.root.ink : body.root.paper;
@@ -211,7 +241,7 @@ Item {
                         hoverEnabled: dayCell.isCurrentMonth
                         enabled: dayCell.isCurrentMonth
                         cursorShape: dayCell.isCurrentMonth ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: if (body.shell) body.shell.selectedDay = dayCell.modelData.day
+                        onClicked: if (body.shell) body.shell.calendarState.selectedDay = dayCell.modelData.day
                     }
                 }
             }
@@ -221,12 +251,12 @@ Item {
             width: parent.width
             height: 1
             color: body.root.sep
-            visible: body.shell && body.shell.selectedDay > 0
+            visible: body.shell && body.shell.calendarState.selectedDay > 0
         }
         Text {
             width: parent.width
-            visible: body.shell && body.shell.selectedDay > 0
-            text: body.shell ? body.shell.selectedDayDetail : ""
+            visible: body.shell && body.shell.calendarState.selectedDay > 0
+            text: body.shell ? body.shell.calendarState.selectedDayDetail : ""
             color: body.root.ink
             font.family: body.root.mono
             font.pixelSize: 11

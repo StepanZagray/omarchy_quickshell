@@ -9,8 +9,8 @@ import "../fx"
 // Usage:
 //   CardWindow {
 //       theme: root
-//       revealed: root.aetherVisible
-//       onDismiss: root.aetherVisible = false
+//       revealed: root.aetherState.aetherVisible
+//       onDismiss: root.aetherState.aetherVisible = false
 //       onKeyPressed: function(event) { ... widget keys ... }
 //       Item { ... body ... }
 //   }
@@ -24,7 +24,7 @@ PanelWindow {
     property real cardHeight: -1
     // Writable so popups can override for debugging, e.g. animationDuration: 800.
     // Defaults to theme.animationDuration when not set by the caller.
-    property int animationDuration: card.theme && card.theme.animationDuration !== undefined ? card.theme.animationDuration : (card.theme && card.theme.frameAnimationDuration !== undefined ? card.theme.frameAnimationDuration : 200)
+    property int animationDuration: card.theme && card.theme.animationDuration !== undefined ? card.theme.animationDuration : (card.theme && card.theme.chromeState.frameAnimationDuration !== undefined ? card.theme.chromeState.frameAnimationDuration : 200)
     property int animationEasing: Easing.InOutCubic
     property real contentTravel: 10
     property real contentOpenDelayFactor: 0.1
@@ -80,7 +80,7 @@ PanelWindow {
     // Integer so body margins stay pixel-aligned. Fractional insets put radius:N
     // rects on half-pixels and stair-step their corners (very visible on OSD).
     readonly property int joinRadius: frameAttached ? card.frameCornerRadius : 0
-    readonly property color surfaceColor: frameAttached ? theme.frameBg : theme.bg
+    readonly property color surfaceColor: frameAttached ? theme.chromeState.frameBg : theme.bg
     readonly property real frameCornerRadius: theme.frameCornerRadius
     readonly property real contentCornerRadius: theme.contentCornerRadius
     readonly property real contentCornerPower: theme.contentCornerPower
@@ -135,7 +135,7 @@ PanelWindow {
     }
 
     function publishFrameSurface() {
-        if (!card.frameAttached || !card.theme || card.theme.frameWidgetVisible === undefined)
+        if (!card.frameAttached || !card.theme || card.theme.chromeState.frameWidgetVisible === undefined)
             return ;
 
         // Shell geometry + visibility follow `revealed`, not content `_reveal`,
@@ -144,18 +144,18 @@ PanelWindow {
             // Publish geometry before visibility. FrameBorder reacts to
             // frameWidgetVisible synchronously; width/height must already
             // be set or the first open after reload skips the frame morph.
-            card.theme.frameWidgetOwner = card.layerNamespace;
-            card.theme.frameWidgetX = surface.x;
-            card.theme.frameWidgetY = surface.y;
-            card.theme.frameWidgetWidth = surface.width;
-            card.theme.frameWidgetHeight = surface.height;
-            card.theme.frameWidgetAttachRight = card.frameAttachRight;
-            card.theme.frameWidgetAttachLeft = card.frameAttachLeft;
-            card.theme.frameWidgetAttachBottom = card.frameAttachBottom;
-            card.theme.frameWidgetScreen = card.frameScreenName.length > 0 ? card.frameScreenName : (card.screen ? card.screen.name : card.theme.frameWidgetScreen);
-            card.theme.frameWidgetVisible = true;
-        } else if (!card.revealed && card.theme.frameWidgetOwner === card.layerNamespace) {
-            card.theme.frameWidgetVisible = false;
+            card.theme.chromeState.frameWidgetOwner = card.layerNamespace;
+            card.theme.chromeState.frameWidgetX = surface.x;
+            card.theme.chromeState.frameWidgetY = surface.y;
+            card.theme.chromeState.frameWidgetWidth = surface.width;
+            card.theme.chromeState.frameWidgetHeight = surface.height;
+            card.theme.chromeState.frameWidgetAttachRight = card.frameAttachRight;
+            card.theme.chromeState.frameWidgetAttachLeft = card.frameAttachLeft;
+            card.theme.chromeState.frameWidgetAttachBottom = card.frameAttachBottom;
+            card.theme.chromeState.frameWidgetScreen = card.frameScreenName.length > 0 ? card.frameScreenName : (card.screen ? card.screen.name : card.theme.chromeState.frameWidgetScreen);
+            card.theme.chromeState.frameWidgetVisible = true;
+        } else if (!card.revealed && card.theme.chromeState.frameWidgetOwner === card.layerNamespace) {
+            card.theme.chromeState.frameWidgetVisible = false;
         }
     }
 
@@ -230,9 +230,9 @@ PanelWindow {
             if (!card._anchored) {
                 px = (parent.width - width) / 2;
             } else if (card.frameAttached && card.frameAttachRight) {
-                px = parent.width - width - card.theme.frameThickness - card.frameRightInset;
+                px = parent.width - width - card.theme.chromeState.frameThickness - card.frameRightInset;
             } else if (card.frameAttached && card.frameAttachLeft) {
-                px = card.theme.frameThickness - card.frameLeftInset;
+                px = card.theme.chromeState.frameThickness - card.frameLeftInset;
             } else {
                 const xAnchor = card.anchorBarX > 0 ? card.anchorBarX : parent.width / 2;
                 px = Math.max(card.anchorGap, Math.min(parent.width - width - card.anchorGap, xAnchor - width / 2));
@@ -244,7 +244,7 @@ PanelWindow {
             if (!card._anchored) {
                 py = (parent.height - height) / 2;
             } else if (card.frameAttached && card.frameAttachBottom) {
-                py = parent.height - height - card.theme.frameThickness - card.frameBottomInset;
+                py = parent.height - height - card.theme.chromeState.frameThickness - card.frameBottomInset;
             } else {
                 const gap = card.frameAttached ? card.frameTopInset : card.anchorGap;
                 py = card.theme.barHeight + gap;
@@ -399,7 +399,7 @@ PanelWindow {
 
     Connections {
         function onFrameWidgetVisibleChanged() {
-            if (card.revealed && card.frameAttached && !card.theme.frameWidgetVisible)
+            if (card.revealed && card.frameAttached && !card.theme.chromeState.frameWidgetVisible)
                 card.publishFrameSurface();
 
         }
@@ -408,12 +408,12 @@ PanelWindow {
             if (!card.revealed || !card.frameAttached)
                 return ;
 
-            if (card.theme.frameWidgetOwner !== card.layerNamespace && !card.theme.frameWidgetVisible)
+            if (card.theme.chromeState.frameWidgetOwner !== card.layerNamespace && !card.theme.chromeState.frameWidgetVisible)
                 card.publishFrameSurface();
 
         }
 
-        target: card.theme
+        target: card.theme.chromeState
     }
 
     NumberAnimation {

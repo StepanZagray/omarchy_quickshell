@@ -19,7 +19,7 @@ PanelWindow {
     // at open time, so the mapped bar must own them.
     onVisibleChanged: {
         if (visible)
-            bar.root.calendarAnchorItem = clockItem;
+            bar.root.chromeState.calendarAnchorItem = clockItem;
 
     }
 
@@ -43,7 +43,7 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             z: 10
-            Component.onCompleted: bar.root.calendarAnchorItem = clockItem
+            Component.onCompleted: bar.root.chromeState.calendarAnchorItem = clockItem
             implicitWidth: clockOneLine.implicitWidth + 14
             implicitHeight: clockOneLine.implicitHeight + 8
             layer.enabled: clockGlitch.active
@@ -72,7 +72,7 @@ PanelWindow {
 
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 0
-                text: bar.root.hh + ":" + bar.root.mm + " " + bar.root.dd + " " + bar.root.mon
+                text: bar.root.powerState.hh + ":" + bar.root.powerState.mm + " " + bar.root.powerState.dd + " " + bar.root.powerState.mon
                 color: clockMouse.containsMouse ? bar.root.seal : bar.root.ink
                 font.family: bar.root.mono
                 font.pixelSize: 12
@@ -95,7 +95,7 @@ PanelWindow {
                 interval: 320
                 onTriggered: {
                     const p = clockItem.mapToItem(null, clockItem.width / 2, clockItem.height / 2);
-                    bar.root.showTooltip("Calendar", p.x, p.y);
+                    bar.root.chromeState.showTooltip("Calendar", p.x, p.y);
                 }
             }
 
@@ -111,13 +111,13 @@ PanelWindow {
                 }
                 onExited: {
                     clockTipDelay.stop();
-                    bar.root.hideTooltip("Calendar");
+                    bar.root.chromeState.hideTooltip("Calendar");
                 }
                 onClicked: {
                     clockTipDelay.stop();
-                    bar.root.hideTooltip("Calendar");
-                    if (bar.root.calendarVisible)
-                        bar.root.calendarVisible = false;
+                    bar.root.chromeState.hideTooltip("Calendar");
+                    if (bar.root.calendarState.calendarVisible)
+                        bar.root.calendarState.calendarVisible = false;
                     else
                         bar.root.openCalendar(bar.shellScreenName);
                 }
@@ -165,8 +165,8 @@ PanelWindow {
 
                         root: bar.root
                         wsId: index + 1
-                        active: bar.root.activeWs === (index + 1)
-                        present: bar.root.existingWs.indexOf(index + 1) !== -1
+                        active: bar.root.workspaceState.activeWs === (index + 1)
+                        present: bar.root.workspaceState.existingWs.indexOf(index + 1) !== -1
                         onActivated: bar.root.run("hyprctl dispatch workspace " + (index + 1))
                     }
 
@@ -186,43 +186,43 @@ PanelWindow {
                 id: mediaMod
 
                 root: bar.root
-                Component.onCompleted: bar.root.mediaAnchorItem = mediaMod
-                glyph: bar.root.musicPlaying ? bar.root.icoPause : (bar.root.musicTitle.length > 0 ? bar.root.icoPlay : bar.root.icoMusic)
+                Component.onCompleted: bar.root.chromeState.mediaAnchorItem = mediaMod
+                glyph: bar.root.mediaState.musicPlaying ? bar.root.icoPause : (bar.root.mediaState.musicTitle.length > 0 ? bar.root.icoPlay : bar.root.icoMusic)
                 value: "MEDIA"
-                valueColor: bar.root.musicPlaying ? bar.root.seal : bar.root.ink
-                tooltip: bar.root.musicTitle.length > 0 ? (bar.root.musicArtist.length > 0 ? bar.root.musicTitle + " - " + bar.root.musicArtist : "Media · " + bar.root.musicTitle) : "Media"
+                valueColor: bar.root.mediaState.musicPlaying ? bar.root.seal : bar.root.ink
+                tooltip: bar.root.mediaState.musicTitle.length > 0 ? (bar.root.mediaState.musicArtist.length > 0 ? bar.root.mediaState.musicTitle + " - " + bar.root.mediaState.musicArtist : "Media · " + bar.root.mediaState.musicTitle) : "Media"
                 onActivated: {
-                    bar.root.mediaAnchorItem = mediaMod;
-                    if (bar.root.mediaVisible)
-                        bar.root.mediaVisible = false;
+                    bar.root.chromeState.mediaAnchorItem = mediaMod;
+                    if (bar.root.mediaState.mediaVisible)
+                        bar.root.mediaState.mediaVisible = false;
                     else
                         bar.root.openMedia(bar.shellScreenName);
                 }
-                onRightActivated: bar.root.musicNext()
+                onRightActivated: bar.root.mediaState.musicNext()
             }
 
             BarButton {
                 root: bar.root
-                glyph: bar.root.audioIcon
-                value: bar.root.audioMuted ? "MUTE" : bar.root.audioVol + "%"
-                valueColor: bar.root.audioMuted ? bar.root.seal : bar.root.ink
-                tooltip: bar.root.audioMuted ? "Audio muted · " + bar.root.audioVol + "%" : "Audio " + bar.root.audioVol + "%"
+                glyph: bar.root.audioState.audioIcon
+                value: bar.root.audioState.audioMuted ? "MUTE" : bar.root.audioState.audioVol + "%"
+                valueColor: bar.root.audioState.audioMuted ? bar.root.seal : bar.root.ink
+                tooltip: bar.root.audioState.audioMuted ? "Audio muted · " + bar.root.audioState.audioVol + "%" : "Audio " + bar.root.audioState.audioVol + "%"
                 onActivated: bar.root.run("omarchy-launch-audio")
                 onRightActivated: bar.root.run("pamixer -t")
             }
 
             BarButton {
                 root: bar.root
-                glyph: bar.root.netIcon
-                value: bar.root.netKind === "none" ? "OFFLINE" : ""
-                valueColor: bar.root.netKind === "none" ? bar.root.seal : bar.root.ink
+                glyph: bar.root.connectivityState.netIcon
+                value: bar.root.connectivityState.netKind === "none" ? "OFFLINE" : ""
+                valueColor: bar.root.connectivityState.netKind === "none" ? bar.root.seal : bar.root.ink
                 tooltip: {
-                    if (bar.root.netKind === "eth")
+                    if (bar.root.connectivityState.netKind === "eth")
                         return "Ethernet";
 
-                    if (bar.root.netKind === "wifi") {
-                        const name = bar.root.wifiSsid || "(hidden)";
-                        return "Wi-Fi · " + name + " · " + bar.root.wifiSignal + "%";
+                    if (bar.root.connectivityState.netKind === "wifi") {
+                        const name = bar.root.connectivityState.wifiSsid || "(hidden)";
+                        return "Wi-Fi · " + name + " · " + bar.root.connectivityState.wifiSignal + "%";
                     }
                     return "Offline";
                 }
@@ -231,60 +231,60 @@ PanelWindow {
 
             BarButton {
                 root: bar.root
-                glyph: bar.root.btIcon
-                valueColor: bar.root.btPowered ? bar.root.ink : bar.dim
+                glyph: bar.root.connectivityState.btIcon
+                valueColor: bar.root.connectivityState.btPowered ? bar.root.ink : bar.dim
                 tooltip: {
-                    if (!bar.root.btPowered)
+                    if (!bar.root.connectivityState.btPowered)
                         return "Bluetooth off";
 
-                    return bar.root.btCount > 0 ? "Bluetooth · " + bar.root.btCount + " connected" : "Bluetooth on";
+                    return bar.root.connectivityState.btCount > 0 ? "Bluetooth · " + bar.root.connectivityState.btCount + " connected" : "Bluetooth on";
                 }
                 onActivated: bar.root.run("omarchy-launch-bluetooth")
             }
 
             BarButton {
                 root: bar.root
-                visible: bar.root.layoutCount > 1
-                value: bar.root.layoutLabel
+                visible: bar.root.inputState.layoutCount > 1
+                value: bar.root.inputState.layoutLabel
                 valueColor: {
-                    const first = bar.root.layoutCodes[0];
+                    const first = bar.root.inputState.layoutCodes[0];
                     if (!first)
                         return bar.root.ink;
-                    return bar.root.layoutLabel === first.toUpperCase() ? bar.root.ink : bar.root.seal;
+                    return bar.root.inputState.layoutLabel === first.toUpperCase() ? bar.root.ink : bar.root.seal;
                 }
-                tooltip: bar.root.layoutTooltip
-                onActivated: bar.root.cycleLayout()
+                tooltip: bar.root.inputState.layoutTooltip
+                onActivated: bar.root.inputState.cycleLayout()
             }
 
             BarButton {
                 root: bar.root
                 glyph: "󰍛"
-                tooltip: "CPU " + Math.round(bar.root.cpuVal) + "%"
-                color: bar.root.cpuVal > 80 ? bar.root.seal : bar.root.ink
+                tooltip: "CPU " + Math.round(bar.root.systemStateModel.cpuVal) + "%"
+                color: bar.root.systemStateModel.cpuVal > 80 ? bar.root.seal : bar.root.ink
                 onActivated: bar.root.run("omarchy-launch-or-focus-tui btop")
             }
 
             BarButton {
                 root: bar.root
-                visible: bar.root.omarchyUpdateAvailable
+                visible: bar.root.systemStateModel.omarchyUpdateAvailable
                 value: "UPD"
                 valueColor: bar.root.seal
                 blink: true
-                tooltip: bar.root.omarchyLatestTag ? "Omarchy update available · " + bar.root.omarchyLatestTag : "Omarchy update available"
-                onActivated: bar.root.openOmarchyUpdate()
+                tooltip: bar.root.systemStateModel.omarchyLatestTag ? "Omarchy update available · " + bar.root.systemStateModel.omarchyLatestTag : "Omarchy update available"
+                onActivated: bar.root.systemStateModel.openOmarchyUpdate()
             }
 
             BarButton {
                 root: bar.root
                 label: "BAT"
-                value: bar.root.batVal + "%"
-                valueColor: bar.root.batVal <= 10 ? bar.root.seal : bar.root.batVal <= 20 ? bar.root.indigo : bar.root.ink
-                gaugeColor: bar.root.batState === "Charging" || bar.root.batState === "Full" ? bar.root.indigo : (bar.root.batVal <= 20 ? bar.root.seal : bar.root.ink)
+                value: bar.root.powerState.batVal + "%"
+                valueColor: bar.root.powerState.batVal <= 10 ? bar.root.seal : bar.root.powerState.batVal <= 20 ? bar.root.indigo : bar.root.ink
+                gaugeColor: bar.root.powerState.batState === "Charging" || bar.root.powerState.batState === "Full" ? bar.root.indigo : (bar.root.powerState.batVal <= 20 ? bar.root.seal : bar.root.ink)
                 tooltip: {
-                    let s = "Battery " + bar.root.batVal + "%";
-                    if (bar.root.batPower >= 0.05) {
-                        const sign = bar.root.batState === "Charging" ? "+" : bar.root.batState === "Discharging" ? "-" : "";
-                        s += "  " + sign + bar.root.batPower.toFixed(1) + " W";
+                    let s = "Battery " + bar.root.powerState.batVal + "%";
+                    if (bar.root.powerState.batPower >= 0.05) {
+                        const sign = bar.root.powerState.batState === "Charging" ? "+" : bar.root.powerState.batState === "Discharging" ? "-" : "";
+                        s += "  " + sign + bar.root.powerState.batPower.toFixed(1) + " W";
                     }
                     return s;
                 }

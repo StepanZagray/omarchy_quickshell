@@ -25,7 +25,7 @@ CardWindow {
     readonly property string osdIcon: {
         switch (osd.osdKind) {
         case "volume":
-            return osd.osdMuted ? osdPopup.root.icoMute : osdPopup.root.audioIcon;
+            return osd.osdMuted ? osdPopup.root.icoMute : osdPopup.root.audioState.audioIcon;
         case "brightness":
             return osdPopup.root.icoSun;
         case "kbd-brightness":

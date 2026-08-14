@@ -39,8 +39,8 @@ Item {
 
         Repeater {
             model: [
-                { label: "CPU", value: body.shell ? Math.round(body.shell.cpuVal) : 0 },
-                { label: "MEM", value: body.shell ? Math.round(body.shell.memVal) : 0 }
+                { label: "CPU", value: body.shell ? Math.round(body.shell.systemStateModel.cpuVal) : 0 },
+                { label: "MEM", value: body.shell ? Math.round(body.shell.systemStateModel.memVal) : 0 }
             ]
             delegate: Item {
                 required property var modelData

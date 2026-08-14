@@ -1,110 +1,77 @@
 import QtQuick
-import Quickshell.Io
+import Quickshell
+import Quickshell.Services.UPower
 
 Item {
     id: root
 
     required property var shell
-    property int batVal: 0
-    property string batState: "Unknown"
-    property real batPower: 0
-    property string hh: "--"
-    property string mm: "--"
-    property string dd: "--"
-    property string mon: "---"
-    property string powerProfile: ""
-    property var powerProfiles: []
 
-    function setPowerProfile(name) {
-        if (!name)
-            return;
+    readonly property var _battery: UPower.displayDevice
+    readonly property int batVal: _battery.ready && _battery.isLaptopBattery
+                                      ? Math.round(_battery.percentage * 100)
+                                      : 0
+    readonly property string batState: root._batteryState(_battery.state)
+    readonly property real batPower: _battery.ready ? Math.abs(_battery.changeRate) : 0
+    readonly property string hh: Qt.formatDateTime(clock.date, "HH")
+    readonly property string mm: Qt.formatDateTime(clock.date, "mm")
+    readonly property string dd: Qt.formatDateTime(clock.date, "dd")
+    readonly property string mon: Qt.formatDateTime(clock.date, "MMM")
+    readonly property string powerProfile: root._profileName(PowerProfiles.profile)
+    readonly property var powerProfiles: PowerProfiles.hasPerformanceProfile
+                                         ? ["power-saver", "balanced", "performance"]
+                                         : ["power-saver", "balanced"]
 
-        root.powerProfile = name;
-        shell.run("powerprofilesctl set " + name);
-        powerProfileRefreshTimer.restart();
+    function _batteryState(state) {
+        switch (state) {
+        case UPowerDeviceState.Charging:
+            return "Charging";
+        case UPowerDeviceState.Discharging:
+            return "Discharging";
+        case UPowerDeviceState.Empty:
+            return "Empty";
+        case UPowerDeviceState.FullyCharged:
+            return "Full";
+        case UPowerDeviceState.PendingCharge:
+        case UPowerDeviceState.PendingDischarge:
+            return "Not charging";
+        default:
+            return "Unknown";
+        }
     }
 
-    function refreshPowerProfile() {
-        powerProfileProbe.running = false;
-        powerProfileProbe.running = true;
+    function _profileName(profile) {
+        switch (profile) {
+        case PowerProfile.PowerSaver:
+            return "power-saver";
+        case PowerProfile.Performance:
+            return "performance";
+        default:
+            return "balanced";
+        }
+    }
+
+    function setPowerProfile(name) {
+        if (name === "power-saver")
+            PowerProfiles.profile = PowerProfile.PowerSaver;
+        else if (name === "balanced")
+            PowerProfiles.profile = PowerProfile.Balanced;
+        else if (name === "performance" && PowerProfiles.hasPerformanceProfile)
+            PowerProfiles.profile = PowerProfile.Performance;
     }
 
     function batteryIcon() {
         if (root.batState === "Charging" || root.batState === "Full" || root.batState === "Not charging")
             return shell.icoPlug;
 
-        const c = root.batVal;
-        const r = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"];
-        return r[Math.min(9, Math.floor(c / 10))];
+        const charge = root.batVal;
+        const icons = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"];
+        return icons[Math.min(9, Math.floor(charge / 10))];
     }
 
-    Component.onCompleted: refreshPowerProfile()
+    SystemClock {
+        id: clock
 
-    Timer {
-        id: powerProfileRefreshTimer
-
-        interval: 400
-        repeat: false
-        onTriggered: root.refreshPowerProfile()
+        precision: SystemClock.Seconds
     }
-
-    Process {
-        id: tel
-
-        running: false
-        command: ["bash", "-lc", "bat=0; bst=Unknown; pwr=0; " + "if [ -d /sys/class/power_supply/BAT0 ]; then " + "  bat=$(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo 0); " + "  bst=$(cat /sys/class/power_supply/BAT0/status 2>/dev/null || echo Unknown); " + "  pwr=$(cat /sys/class/power_supply/BAT0/power_now 2>/dev/null || echo 0); " + "elif [ -d /sys/class/power_supply/BAT1 ]; then " + "  bat=$(cat /sys/class/power_supply/BAT1/capacity 2>/dev/null || echo 0); " + "  bst=$(cat /sys/class/power_supply/BAT1/status 2>/dev/null || echo Unknown); " + "  pwr=$(cat /sys/class/power_supply/BAT1/power_now 2>/dev/null || echo 0); " + "fi; " + "pwr=${pwr#-}; " + "printf '%d|%s|%s|%s|%s|%s|%d' " + "  \"$bat\" \"$bst\" " + "  \"$(date +%H)\" \"$(date +%M)\" \"$(date +%d)\" \"$(date +%b)\" \"$pwr\""]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = this.text.split("|");
-                if (p.length === 7) {
-                    root.batVal = parseInt(p[0]) || 0;
-                    root.batState = p[1] || "Unknown";
-                    root.hh = p[2];
-                    root.mm = p[3];
-                    root.dd = p[4];
-                    root.mon = p[5];
-                    root.batPower = (parseInt(p[6]) || 0) / 1e6;
-                }
-            }
-        }
-
-    }
-
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            tel.running = false;
-            tel.running = true;
-        }
-    }
-
-    Process {
-        id: powerProfileProbe
-
-        running: false
-        command: ["bash", "-lc", "cur=$(powerprofilesctl get 2>/dev/null); " + "if [ -z \"$cur\" ]; then echo '|'; exit 0; fi; " + "list=$(powerprofilesctl list 2>/dev/null | awk -F: '/^[ *]+[a-z-]+:/{gsub(/^[ *]+|:$/,\"\",$1); print $1}' | paste -sd,); " + "printf '%s|%s' \"$cur\" \"$list\""]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = this.text.trim().split("|");
-                if (p.length !== 2)
-                    return;
-
-                const cur = p[0] || "";
-                const list = p[1] ? p[1].split(",").filter(Boolean) : [];
-                if (root.powerProfile !== cur)
-                    root.powerProfile = cur;
-
-                if (JSON.stringify(root.powerProfiles) !== JSON.stringify(list))
-                    root.powerProfiles = list;
-
-            }
-        }
-
-    }
-
 }

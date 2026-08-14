@@ -1,10 +1,12 @@
 import QtQuick
+import Quickshell.Bluetooth
 import Quickshell.Io
 
 Item {
     id: root
 
     required property var shell
+    required property var telemetry
     property string netIcon: "󰤯"
     property string netKind: "none"
     property string wifiSsid: ""
@@ -13,12 +15,25 @@ Item {
     property bool wifiRadioOn: true
     property bool wifiScanning: false
     property string _wifiNetworksSer: ""
-    property string btIcon: "󰂲"
-    property bool btPowered: false
-    property int btCount: 0
-    property var btDevices: []
-    property bool btScanning: false
-    property string _btDevicesSer: ""
+    readonly property var _btAdapter: Bluetooth.defaultAdapter
+    readonly property var _btDeviceObjects: _btAdapter ? _btAdapter.devices.values : []
+    readonly property bool btPowered: _btAdapter ? _btAdapter.enabled : false
+    readonly property bool btScanning: _btAdapter ? _btAdapter.discovering : false
+    readonly property var btDevices: _btDeviceObjects.map((device) => {
+        return {
+            "mac": device.address,
+            "name": device.name || device.deviceName || device.address,
+            "connected": device.connected,
+            "paired": device.paired,
+            "trusted": device.trusted
+        };
+    }).sort((a, b) => {
+        return (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name);
+    })
+    readonly property int btCount: btDevices.filter((device) => {
+        return device.connected;
+    }).length
+    readonly property string btIcon: !btPowered ? "󰂲" : (btCount > 0 ? "󰂱" : shell.icoBtOn)
     property real netPrevBytes: -1
     property bool burstArmed: false
     readonly property var _wifiBarsRamp: ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"]
@@ -41,7 +56,12 @@ Item {
         if (!ssid)
             return;
 
-        shell.run("DEV=$(iwctl --dont-ask device list 2>/dev/null" + " | sed 's/\\x1b\\[[0-9;]*m//g'" + " | awk '/station/{print $1; exit}');" + " [ -n \"$DEV\" ] && iwctl --dont-ask station \"$DEV\" connect " + JSON.stringify(ssid));
+        shell.run(["bash", "-c",
+            "DEV=$(iwctl --dont-ask device list 2>/dev/null"
+            + " | sed 's/\\x1b\\[[0-9;]*m//g'"
+            + " | awk '/station/{print $1; exit}');"
+            + " [ -n \"$DEV\" ] && iwctl --dont-ask station \"$DEV\" connect \"$1\"",
+            "wifi-connect", ssid]);
         wifiPostConnectTimer.restart();
     }
 
@@ -57,43 +77,33 @@ Item {
         wifiPostConnectTimer.restart();
     }
 
-    function refreshBluetooth() {
-        if (btDevicesProbe.running)
-            return;
-
-        btDevicesProbe.running = false;
-        btDevicesProbe.running = true;
-    }
-
     function btConnect(mac) {
-        if (!mac)
-            return;
-
-        shell.run("bt-device --connect " + mac);
-        btPostActionTimer.restart();
+        const device = root._btDeviceObjects.find((candidate) => {
+            return candidate.address.toLowerCase() === String(mac).toLowerCase();
+        });
+        if (device)
+            device.connect();
     }
 
     function btDisconnect(mac) {
-        if (!mac)
-            return;
-
-        shell.run("bt-device --disconnect " + mac);
-        btPostActionTimer.restart();
+        const device = root._btDeviceObjects.find((candidate) => {
+            return candidate.address.toLowerCase() === String(mac).toLowerCase();
+        });
+        if (device)
+            device.disconnect();
     }
 
     function btTogglePower() {
-        root.btPowered = !root.btPowered;
-        shell.run("bt-adapter -s Powered " + (root.btPowered ? 1 : 0));
-        btPostActionTimer.restart();
+        if (root._btAdapter)
+            root._btAdapter.enabled = !root._btAdapter.enabled;
     }
 
     function btToggleScan() {
-        root.btScanning = !root.btScanning;
-        if (root.btScanning) {
-            shell.run("setsid -f bt-adapter -d --timeout 15 >/dev/null 2>&1");
+        if (!root._btAdapter || !root._btAdapter.enabled)
+            return;
+        root._btAdapter.discovering = !root._btAdapter.discovering;
+        if (root._btAdapter.discovering)
             btScanStopTimer.restart();
-        }
-        btPostActionTimer.restart();
     }
 
     Timer {
@@ -105,26 +115,21 @@ Item {
     }
 
     Timer {
-        id: btPostActionTimer
-
-        interval: 600
-        repeat: false
-        onTriggered: root.refreshBluetooth()
-    }
-
-    Timer {
         id: btScanStopTimer
 
         interval: 15000
         repeat: false
-        onTriggered: root.btScanning = false
+        onTriggered: {
+            if (root._btAdapter)
+                root._btAdapter.discovering = false;
+        }
     }
 
     Process {
         id: netProbe
 
         running: false
-        command: ["bash", "-lc", "type=none; " + "if ip -o addr show | grep -qE '^[0-9]+: (en|eth)[^ ]*.*inet '; then type=eth; fi; " + "if [ \"$type\" = none ]; then " + "  for w in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do " + "    link=$(iw dev \"$w\" link 2>/dev/null); " + "    dbm=$(printf '%s\\n' \"$link\" | awk '/signal:/{print $2}'); " + "    if [ -n \"$dbm\" ]; then " + "      pct=$((2 * (dbm + 100))); " + "      [ $pct -lt 0 ] && pct=0; " + "      [ $pct -gt 100 ] && pct=100; " + "      ssid=$(printf '%s\\n' \"$link\" | sed -n 's/^[[:space:]]*SSID: //p'); " + "      type=\"wifi:$pct:$ssid\"; break; " + "    fi; " + "  done; " + "fi; printf '%s' \"$type\""]
+        command: ["bash", "-c", "type=none; " + "if ip -o addr show | grep -qE '^[0-9]+: (en|eth)[^ ]*.*inet '; then type=eth; fi; " + "if [ \"$type\" = none ]; then " + "  for w in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do " + "    link=$(iw dev \"$w\" link 2>/dev/null); " + "    dbm=$(printf '%s\\n' \"$link\" | awk '/signal:/{print $2}'); " + "    if [ -n \"$dbm\" ]; then " + "      pct=$((2 * (dbm + 100))); " + "      [ $pct -lt 0 ] && pct=0; " + "      [ $pct -gt 100 ] && pct=100; " + "      ssid=$(printf '%s\\n' \"$link\" | sed -n 's/^[[:space:]]*SSID: //p'); " + "      type=\"wifi:$pct:$ssid\"; break; " + "    fi; " + "  done; " + "fi; printf '%s' \"$type\""]
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -155,8 +160,8 @@ Item {
     }
 
     Timer {
-        interval: 3000
-        running: true
+        interval: 10000
+        running: !shell.isIdle
         repeat: true
         triggeredOnStart: true
         onTriggered: {
@@ -172,45 +177,6 @@ Item {
         onTriggered: root.burstArmed = true
     }
 
-    Process {
-        id: netBurstProbe
-
-        running: false
-        command: ["awk", "NR>2 && $1!~/^lo:/ {s+=$2+$10} END {print s+0}", "/proc/net/dev"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const cur = parseFloat(this.text.trim());
-                if (isNaN(cur))
-                    return;
-
-                if (root.netPrevBytes < 0) {
-                    root.netPrevBytes = cur;
-                    return;
-                }
-                const delta = cur - root.netPrevBytes;
-                root.netPrevBytes = cur;
-                if (root.burstArmed && delta > 1.5 * 1024 * 1024) {
-                    root.burstArmed = false;
-                    shell.netBurst();
-                    burstCooldown.restart();
-                }
-            }
-        }
-
-    }
-
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            netBurstProbe.running = false;
-            netBurstProbe.running = true;
-        }
-    }
-
     Timer {
         id: burstCooldown
 
@@ -220,93 +186,10 @@ Item {
     }
 
     Process {
-        id: btProbe
-
-        running: false
-        command: ["bash", "-lc", "p=$(bt-adapter --info 2>/dev/null | awk '/Powered:/{print $2; exit}');" + " if [ \"$p\" = 1 ]; then echo on; else echo off; fi"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const s = this.text.trim();
-                const powered = (s === "on");
-                if (root.btPowered !== powered)
-                    root.btPowered = powered;
-
-                if (!powered) {
-                    if (root.btIcon !== "󰂲")
-                        root.btIcon = "󰂲";
-
-                    if (root.btCount !== 0)
-                        root.btCount = 0;
-
-                } else {
-                    const icon = root.btCount > 0 ? "󰂱" : shell.icoBtOn;
-                    if (root.btIcon !== icon)
-                        root.btIcon = icon;
-
-                }
-            }
-        }
-
-    }
-
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            btProbe.running = false;
-            btProbe.running = true;
-        }
-    }
-
-    Process {
-        id: btDevicesProbe
-
-        running: false
-        command: ["bash", "-lc", "macs=$(bt-device -l 2>/dev/null | tail -n +2" + "   | sed -n 's/.*(\\([0-9A-F:]\\{17\\}\\))$/\\1/p');" + " for m in $macs; do" + "   info=$(bt-device --info \"$m\" 2>/dev/null);" + "   [ -z \"$info\" ] && continue;" + "   name=$(printf '%s' \"$info\" | awk -F': ' '/^[[:space:]]*Name:/{print $2; exit}');" + "   conn=$(printf '%s' \"$info\" | awk '/^[[:space:]]*Connected: 1/{print 1; exit}');" + "   paired=$(printf '%s' \"$info\" | awk '/^[[:space:]]*Paired: 1/{print 1; exit}');" + "   trusted=$(printf '%s' \"$info\" | awk '/^[[:space:]]*Trusted: 1/{print 1; exit}');" + "   printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$m\" \"${name:-$m}\" \"${conn:-0}\" \"${paired:-0}\" \"${trusted:-0}\";" + " done"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = this.text.trim().split("\n").filter((s) => {
-                    return s.length > 0;
-                });
-                const devs = lines.map((line) => {
-                    const f = line.split("\t");
-                    return {
-                        "mac": f[0] || "",
-                        "name": (f[1] || "").trim() || (f[0] || ""),
-                        "connected": f[2] === "1",
-                        "paired": f[3] === "1",
-                        "trusted": f[4] === "1"
-                    };
-                });
-                devs.sort((a, b) => {
-                    return (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name);
-                });
-                const serialised = JSON.stringify(devs);
-                if (serialised === root._btDevicesSer)
-                    return;
-
-                root._btDevicesSer = serialised;
-                root.btDevices = devs;
-                const connCount = devs.filter((d) => {
-                    return d.connected;
-                }).length;
-                if (root.btCount !== connCount)
-                    root.btCount = connCount;
-
-            }
-        }
-
-    }
-
-    Process {
         id: wifiScanProbe
 
         running: false
-        command: ["bash", "-lc", "DEV=$(iwctl --dont-ask device list 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '/station/{print $1; exit}');" + " if [ -z \"$DEV\" ]; then echo 'RADIO|off'; exit 0; fi;" + " powered=$(iwctl --dont-ask device \"$DEV\" show 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '/Powered/{print $NF; exit}');" + " if [ \"$powered\" != on ]; then echo 'RADIO|off'; exit 0; fi;" + " echo 'RADIO|on';" + " iwctl --dont-ask station \"$DEV\" scan >/dev/null 2>&1;" + " iwctl --dont-ask station \"$DEV\" get-networks rssi-dbms 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '" + "       /^-+$/ { sep++; next }" + "       sep < 2 || $0 ~ /^[[:space:]]*$/ { next }" + "       {" + "         line=$0;" + "         conn=(index(substr(line,1,4),\">\")>0)?1:0;" + "         sub(/^[ >]+/, \"\", line);" + "         sub(/[ ]+$/, \"\", line);" + "         if (match(line, /^(.*[^ ])  +([^ ]+)  +(-?[0-9]+)$/, m))" + "           printf \"%d\\t%s\\t%s\\t%s\\n\", conn, m[1], m[2], m[3];" + "       }'"]
+        command: ["bash", "-c", "DEV=$(iwctl --dont-ask device list 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '/station/{print $1; exit}');" + " if [ -z \"$DEV\" ]; then echo 'RADIO|off'; exit 0; fi;" + " powered=$(iwctl --dont-ask device \"$DEV\" show 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '/Powered/{print $NF; exit}');" + " if [ \"$powered\" != on ]; then echo 'RADIO|off'; exit 0; fi;" + " echo 'RADIO|on';" + " iwctl --dont-ask station \"$DEV\" scan >/dev/null 2>&1;" + " iwctl --dont-ask station \"$DEV\" get-networks rssi-dbms 2>/dev/null" + "   | sed 's/\\x1b\\[[0-9;]*m//g'" + "   | awk '" + "       /^-+$/ { sep++; next }" + "       sep < 2 || $0 ~ /^[[:space:]]*$/ { next }" + "       {" + "         line=$0;" + "         conn=(index(substr(line,1,4),\">\")>0)?1:0;" + "         sub(/^[ >]+/, \"\", line);" + "         sub(/[ ]+$/, \"\", line);" + "         if (match(line, /^(.*[^ ])  +([^ ]+)  +(-?[0-9]+)$/, m))" + "           printf \"%d\\t%s\\t%s\\t%s\\n\", conn, m[1], m[2], m[3];" + "       }'"]
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -348,6 +231,40 @@ Item {
             }
         }
 
+    }
+
+    function _updateNetworkBurst() {
+        const current = telemetry.networkBytes;
+        if (current < 0)
+            return;
+        if (root.netPrevBytes < 0 || current < root.netPrevBytes) {
+            root.netPrevBytes = current;
+            return;
+        }
+        const delta = current - root.netPrevBytes;
+        root.netPrevBytes = current;
+        if (root.burstArmed && delta > 1.5 * 1024 * 1024) {
+            root.burstArmed = false;
+            shell.netBurst();
+            burstCooldown.restart();
+        }
+    }
+
+    Connections {
+        target: root.telemetry
+
+        function onNetworkBytesChanged() {
+            root._updateNetworkBurst();
+        }
+    }
+
+    Connections {
+        target: root.shell
+
+        function onIsIdleChanged() {
+            if (!root.shell.isIdle)
+                root.netPrevBytes = -1;
+        }
     }
 
 }

@@ -48,7 +48,7 @@ Item {
         const sharp = (mode === "sharp" || mode === false || mode === 0);
         theme.frameCornerRadius = sharp ? 0 : theme.frameCornerRadiusDefault;
         theme.contentCornerRadius = sharp ? 0 : theme.contentCornerRadiusDefault;
-        cornerWriter.command = ["bash", "-lc",
+        cornerWriter.command = ["bash", "-c",
             "mkdir -p " + JSON.stringify(theme.cornerStatePath.replace(/\/[^/]+$/, ""))
             + " && printf '%s' " + JSON.stringify(sharp ? "sharp" : "round")
             + " > " + JSON.stringify(theme.cornerStatePath)];
@@ -100,7 +100,7 @@ Item {
     Process {
         id: paletteReader
         running: true
-        command: ["bash", "-lc", theme.paletteReadCommand]
+        command: ["bash", "-c", theme.paletteReadCommand]
         stdout: StdioCollector {
             onStreamFinished: Palette.apply(theme, Palette.parse(this.text))
         }

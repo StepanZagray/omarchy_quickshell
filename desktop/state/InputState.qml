@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Hyprland
 import Quickshell.Io
 
 Item {
@@ -53,33 +54,14 @@ Item {
             root.keyboardName = keyboard;
     }
 
-    Process {
-        id: hyprEventProbe
+    Connections {
+        target: Hyprland
 
-        running: true
-        command: ["python3", "-u", "-c", "import os,socket,sys\n" + "p=os.environ['XDG_RUNTIME_DIR']+'/hypr/'+os.environ['HYPRLAND_INSTANCE_SIGNATURE']+'/.socket2.sock'\n" + "s=socket.socket(socket.AF_UNIX); s.connect(p)\n" + "f=s.makefile('r')\n" + "for ln in f:\n" + "    if ln.startswith('activelayout>>'):\n" + "        sys.stdout.write('layout\\n'); sys.stdout.flush()"]
-
-        stdout: SplitParser {
-            onRead: function(line) {
-                if (line.trim() !== "layout")
-                    return;
-
-                layoutProbe.running = false;
-                layoutProbe.running = true;
-            }
-        }
-
-        onRunningChanged: if (!running)
-            hyprEventRevive.restart()
-    }
-
-    Timer {
-        id: hyprEventRevive
-
-        interval: 3000
-        onTriggered: {
-            hyprEventProbe.running = false;
-            hyprEventProbe.running = true;
+        function onRawEvent(event) {
+            if (event.name !== "activelayout")
+                return;
+            layoutProbe.running = false;
+            layoutProbe.running = true;
         }
     }
 
@@ -87,7 +69,7 @@ Item {
         id: layoutProbe
 
         running: false
-        command: ["bash", "-lc", "hyprctl devices -j 2>/dev/null | jq -r '.keyboards[] | select(.main==true) | [.name,.active_keymap,.layout,.active_layout_index] | @tsv'"]
+        command: ["bash", "-c", "hyprctl devices -j 2>/dev/null | jq -r '.keyboards[] | select(.main==true) | [.name,.active_keymap,.layout,.active_layout_index] | @tsv'"]
 
         stdout: StdioCollector {
             onStreamFinished: {

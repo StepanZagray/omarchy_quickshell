@@ -17,13 +17,13 @@ Item {
 
     implicitHeight: col.implicitHeight + 8
 
-    Component.onCompleted: if (body.shell) body.shell.refreshWifi()
+    Component.onCompleted: if (body.shell) body.shell.connectivityState.refreshWifi()
 
     // 0 = RADIO toggle, 1 = SCAN, 2..N+1 = network rows.
     property int kbdIndex: 2
     readonly property int _headerCount: 2
-    readonly property var _visibleNets: body.shell && body.shell.wifiRadioOn
-                                        ? body.shell.wifiNetworks.slice(0, 8)
+    readonly property var _visibleNets: body.shell && body.shell.connectivityState.wifiRadioOn
+                                        ? body.shell.connectivityState.wifiNetworks.slice(0, 8)
                                         : []
     readonly property int _kbdMax: _headerCount + _visibleNets.length
 
@@ -57,12 +57,12 @@ Item {
 
     function _activateAt(i) {
         body.kbdIndex = i;
-        if (i === 0) { if (body.shell) body.shell.toggleWifiRadio(); return; }
-        if (i === 1) { if (body.shell) body.shell.refreshWifi(); return; }
+        if (i === 0) { if (body.shell) body.shell.connectivityState.toggleWifiRadio(); return; }
+        if (i === 1) { if (body.shell) body.shell.connectivityState.refreshWifi(); return; }
         const net = body._visibleNets[i - body._headerCount];
         if (!net || !body.shell) return;
-        if (net.inUse) body.shell.disconnectWifi();
-        else body.shell.connectWifi(net.ssid);
+        if (net.inUse) body.shell.connectivityState.disconnectWifi();
+        else body.shell.connectivityState.connectWifi(net.ssid);
     }
 
 
@@ -82,9 +82,9 @@ Item {
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: body.shell && body.shell.wifiRadioOn
-                      ? (body.shell.wifiScanning ? "SCANNING…"
-                         : (body.shell.wifiNetworks.length + " NETWORKS"))
+                text: body.shell && body.shell.connectivityState.wifiRadioOn
+                      ? (body.shell.connectivityState.wifiScanning ? "SCANNING…"
+                         : (body.shell.connectivityState.wifiNetworks.length + " NETWORKS"))
                       : "RADIO OFF"
                 color: body.root.inkDeep
                 font.family: body.root.mono
@@ -97,16 +97,16 @@ Item {
                 spacing: 8
                 QuickButton {
                     root: body.root
-                    label: body.shell && body.shell.wifiRadioOn ? "RADIO OFF" : "RADIO ON"
+                    label: body.shell && body.shell.connectivityState.wifiRadioOn ? "RADIO OFF" : "RADIO ON"
                     selected: body.kbdIndex === 0
-                    onClicked: if (body.shell) body.shell.toggleWifiRadio()
+                    onClicked: if (body.shell) body.shell.connectivityState.toggleWifiRadio()
                 }
                 QuickButton {
                     root: body.root
                     glyph: body.shell ? body.shell.icoRefresh : ""
                     label: "SCAN"
                     selected: body.kbdIndex === 1
-                    onClicked: if (body.shell) body.shell.refreshWifi()
+                    onClicked: if (body.shell) body.shell.connectivityState.refreshWifi()
                 }
             }
         }
@@ -138,7 +138,7 @@ Item {
                     anchors.left: parent.left
                     anchors.leftMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: body.shell.wifiBarsGlyph(modelData.signal)
+                    text: body.shell.connectivityState.wifiBarsGlyph(modelData.signal)
                     color: modelData.inUse ? body.root.seal : body.root.ink
                     font.family: body.root.mono
                     font.pixelSize: 14
@@ -189,7 +189,7 @@ Item {
         }
 
         Text {
-            visible: body.shell && body.shell.wifiRadioOn && body.shell.wifiNetworks.length === 0 && !body.shell.wifiScanning
+            visible: body.shell && body.shell.connectivityState.wifiRadioOn && body.shell.connectivityState.wifiNetworks.length === 0 && !body.shell.connectivityState.wifiScanning
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: "NO NETWORKS FOUND"

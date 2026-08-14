@@ -1,116 +1,75 @@
 import QtQuick
-import Quickshell.Io
+import Quickshell.Services.Pipewire
 
 Item {
     id: root
 
     required property var shell
-    property string audioIcon: ""
-    property int audioVol: 0
-    property bool audioMuted: false
-    property var audioSinks: []
-    property string audioDefaultSink: ""
-    property string _audioSinksSer: ""
+
+    readonly property var _defaultSink: Pipewire.defaultAudioSink
+    readonly property var _defaultSource: Pipewire.defaultAudioSource
+    readonly property var _sinkNodes: Pipewire.nodes.values.filter((node) => {
+        return node.audio && node.isSink && !node.isStream;
+    })
+    readonly property int audioVol: _defaultSink && _defaultSink.audio
+                                    ? Math.round(_defaultSink.audio.volume * 100)
+                                    : 0
+    readonly property bool audioMuted: _defaultSink && _defaultSink.audio
+                                       ? _defaultSink.audio.muted
+                                       : false
+    readonly property string audioIcon: {
+        if (root.audioMuted)
+            return shell.icoMute;
+        if (root.audioVol <= 0)
+            return shell.icoVol1;
+        if (root.audioVol < 50)
+            return shell.icoVol2;
+        return shell.icoVol3;
+    }
+    readonly property var audioSinks: _sinkNodes.map((node) => {
+        return {
+            "id": String(node.id),
+            "name": node.description || node.nickname || node.name,
+            "isDefault": !!root._defaultSink && node.id === root._defaultSink.id
+        };
+    })
+    readonly property string audioDefaultSink: _defaultSink ? String(_defaultSink.id) : ""
 
     function setDefaultSink(id) {
-        if (!id)
-            return;
-
-        root.audioDefaultSink = id;
-        shell.run("wpctl set-default " + id);
-        audioSinksProbe.running = false;
-        audioSinksProbe.running = true;
-    }
-
-    function refreshAudioSinks() {
-        audioSinksProbe.running = false;
-        audioSinksProbe.running = true;
+        const numericId = parseInt(id, 10);
+        const sink = root._sinkNodes.find((node) => {
+            return node.id === numericId;
+        });
+        if (sink)
+            Pipewire.preferredDefaultAudioSink = sink;
     }
 
     function setVolume(pct) {
-        pct = Math.max(0, Math.min(150, Math.round(pct)));
-        root.audioVol = pct;
-        shell.run("pamixer --allow-boost --set-volume " + pct);
+        if (!root._defaultSink || !root._defaultSink.audio)
+            return;
+        const clamped = Math.max(0, Math.min(150, Math.round(pct)));
+        root._defaultSink.audio.volume = clamped / 100;
     }
 
     function toggleMute() {
-        root.audioMuted = !root.audioMuted;
-        shell.run("pamixer -t");
+        if (!root._defaultSink || !root._defaultSink.audio)
+            return null;
+        const muted = !root._defaultSink.audio.muted;
+        root._defaultSink.audio.muted = muted;
+        return muted;
     }
 
-    Process {
-        id: audioProbe
-
-        running: false
-        command: ["bash", "-lc", "v=$(pamixer --get-volume 2>/dev/null || echo 0); " + "m=$(pamixer --get-mute 2>/dev/null || echo false); " + "printf '%s|%s' \"$v\" \"$m\""]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = this.text.split("|");
-                if (p.length !== 2)
-                    return;
-
-                const v = parseInt(p[0]);
-                const m = p[1].trim() === "true";
-                root.audioVol = isNaN(v) ? 0 : v;
-                root.audioMuted = m;
-                if (m)
-                    root.audioIcon = shell.icoMute;
-                else if (isNaN(v) || v <= 0)
-                    root.audioIcon = shell.icoVol1;
-                else if (v < 50)
-                    root.audioIcon = shell.icoVol2;
-                else
-                    root.audioIcon = shell.icoVol3;
-            }
-        }
-
+    function toggleMicrophoneMute() {
+        if (!root._defaultSource || !root._defaultSource.audio)
+            return null;
+        const muted = !root._defaultSource.audio.muted;
+        root._defaultSource.audio.muted = muted;
+        return muted;
     }
 
-    Timer {
-        interval: 2000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            audioProbe.running = false;
-            audioProbe.running = true;
-        }
+    PwObjectTracker {
+        objects: Pipewire.nodes.values.filter((node) => {
+            return node.audio && !node.isStream;
+        })
     }
-
-    Process {
-        id: audioSinksProbe
-
-        running: false
-        command: ["bash", "-lc", "wpctl status 2>/dev/null | awk '" + "  /^Audio$/                                    {sec=\"audio\"; sub=\"\"; next}" + "  /^[A-Z][a-zA-Z]+$/                           {sec=\"\";      sub=\"\"; next}" + "  /^[[:space:]]*[├└]─[[:space:]]*Sinks:/       {sub=\"sinks\"; next}" + "  /^[[:space:]]*[├└]─/                          {sub=\"\";      next}" + "  sec==\"audio\" && sub==\"sinks\" {" + "    star=(index($0,\"*\")>0 && index($0,\"*\")<index($0,\".\")) ? 1 : 0;" + "    line=$0;" + "    sub(/^[ │├─└*]+/, \"\", line);" + "    if (match(line, /^([0-9]+)\\. (.+)\\[/, m)) {" + "      gsub(/[ \\t]+$/, \"\", m[2]);" + "      printf \"%s\\t%s\\t%d\\n\", m[1], m[2], star;" + "    }" + "  }'"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = this.text.trim().split("\n").filter((s) => {
-                    return s.length > 0;
-                });
-                const sinks = lines.map((line) => {
-                    const f = line.split("\t");
-                    return {
-                        "id": f[0] || "",
-                        "name": (f[1] || "").trim(),
-                        "isDefault": f[2] === "1"
-                    };
-                });
-                const ser = JSON.stringify(sinks);
-                if (ser !== root._audioSinksSer) {
-                    root._audioSinksSer = ser;
-                    root.audioSinks = sinks;
-                }
-                const def = sinks.find((s) => {
-                    return s.isDefault;
-                });
-                if (def && root.audioDefaultSink !== def.id)
-                    root.audioDefaultSink = def.id;
-
-            }
-        }
-
-    }
-
 }

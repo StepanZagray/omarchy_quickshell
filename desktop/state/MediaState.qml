@@ -13,15 +13,15 @@ Item {
     property bool musicPlaying: false
 
     function openMedia(screenName) {
-        if (shell.mediaAnchorItem)
-            shell.anchorPopupTo(shell.mediaAnchorItem);
+        if (shell.chromeState.mediaAnchorItem)
+            shell.chromeState.anchorPopupTo(shell.chromeState.mediaAnchorItem);
 
         // Prefer an explicit screen (bar click on that monitor); otherwise the
         // focused monitor. Never reuse a stale popupAnchorScreen from another
         // widget / earlier open.
-        const screen = (screenName && screenName.length > 0) ? screenName : shell.focusedScreenName();
-        shell.popupAnchorScreen = screen;
-        shell.frameWidgetScreen = screen;
+        const screen = (screenName && screenName.length > 0) ? screenName : shell.chromeState.focusedScreenName();
+        shell.chromeState.popupAnchorScreen = screen;
+        shell.chromeState.frameWidgetScreen = screen;
         root.refreshMusic();
         root.mediaVisible = true;
     }

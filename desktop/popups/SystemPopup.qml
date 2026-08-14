@@ -6,19 +6,19 @@ CardWindow {
     required property var root
 
     theme: root
-    revealed: root.systemVisible
+    revealed: root.systemStateModel.systemVisible
     cardWidth: 320
     layerNamespace: "omarchy-system"
 
     function openBtop() {
         systemPopup.root.run("omarchy-launch-or-focus-tui btop");
-        systemPopup.root.systemVisible = false;
+        systemPopup.root.systemStateModel.systemVisible = false;
     }
 
-    onDismiss: systemPopup.root.systemVisible = false
+    onDismiss: systemPopup.root.systemStateModel.systemVisible = false
     onKeyPressed: function(event) {
         if (event.key === Qt.Key_Q) {
-            systemPopup.root.systemVisible = false;
+            systemPopup.root.systemStateModel.systemVisible = false;
             event.accepted = true;
         } else if (event.key === Qt.Key_B) {
             systemPopup.openBtop();
@@ -36,13 +36,13 @@ CardWindow {
         PopupHeader {
             root: systemPopup.root
             title: "SYSTEM"
-            subtitle: "CPU " + Math.round(systemPopup.root.cpuVal) + "% - MEM " + Math.round(systemPopup.root.memVal) + "%"
+            subtitle: "CPU " + Math.round(systemPopup.root.systemStateModel.cpuVal) + "% - MEM " + Math.round(systemPopup.root.systemStateModel.memVal) + "%"
         }
 
         Repeater {
             model: [
-                { label: "CPU", value: Math.round(systemPopup.root.cpuVal) },
-                { label: "MEM", value: Math.round(systemPopup.root.memVal) }
+                { label: "CPU", value: Math.round(systemPopup.root.systemStateModel.cpuVal) },
+                { label: "MEM", value: Math.round(systemPopup.root.systemStateModel.memVal) }
             ]
 
             delegate: Item {

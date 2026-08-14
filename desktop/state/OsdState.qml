@@ -6,6 +6,7 @@ Item {
     id: root
 
     required property var shell
+    required property var telemetry
 
     property bool osdVisible: false
     property string osdKind: "" // volume | brightness | kbd-brightness | caps | mic | touchpad
@@ -27,8 +28,8 @@ Item {
     readonly property string _touchpadStatePath: Quickshell.env("HOME") + "/.local/state/omarchy/toggles/hypr/touchpad-disabled.conf"
 
     function _screenName() {
-        const name = shell.focusedScreenName();
-        return name.length > 0 ? name : shell.focusedMonitorName;
+        const name = shell.chromeState.focusedScreenName();
+        return name.length > 0 ? name : shell.chromeState.focusedMonitorName;
     }
 
     function show(kind, value, muted, label, active) {
@@ -66,29 +67,39 @@ Item {
     function kbdBrightnessUp() { root.kbdBrightnessAdjust("up"); }
     function kbdBrightnessDown() { root.kbdBrightnessAdjust("down"); }
     function kbdBrightnessCycle() { root.kbdBrightnessAdjust("cycle"); }
-    function micMuteToggle() { root.micMuteProbe.running = false; root.micMuteProbe.running = true; }
+    function micMuteToggle() {
+        const muted = shell.audioState.toggleMicrophoneMute();
+        if (muted === null)
+            return;
+        root.showStatus("mic", muted ? "Mic muted" : "Mic on", !muted);
+    }
     function touchpadToggle() { root.touchpadAdjust("toggle"); }
     function touchpadOn() { root.touchpadAdjust("on"); }
     function touchpadOff() { root.touchpadAdjust("off"); }
 
     function volumeAdjust(mode) {
-        let cmd = "";
+        if (mode === "mute") {
+            const muted = shell.audioState.toggleMute();
+            if (muted !== null)
+                root.showBar("volume", shell.audioState.audioVol, muted);
+            return;
+        }
+
+        let delta = 0;
         if (mode === "raise")
-            cmd = "pamixer --allow-boost --increase 5";
+            delta = 5;
         else if (mode === "lower")
-            cmd = "pamixer --allow-boost --decrease 5";
-        else if (mode === "mute")
-            cmd = "pamixer -t";
+            delta = -5;
         else if (mode === "+1")
-            cmd = "pamixer --allow-boost --increase 1";
+            delta = 1;
         else if (mode === "-1")
-            cmd = "pamixer --allow-boost --decrease 1";
+            delta = -1;
         else
             return;
 
-        volumeProbe.command = ["bash", "-lc", cmd + "; v=$(pamixer --get-volume 2>/dev/null || echo 0); " + "m=$(pamixer --get-mute 2>/dev/null || echo false); " + "printf '%s|%s' \"$v\" \"$m\""];
-        volumeProbe.running = false;
-        volumeProbe.running = true;
+        const volume = Math.max(0, Math.min(150, shell.audioState.audioVol + delta));
+        shell.audioState.setVolume(volume);
+        root.showBar("volume", volume, shell.audioState.audioMuted);
     }
 
     function brightnessSet(target) {
@@ -102,7 +113,7 @@ Item {
         if (step === 0)
             return;
 
-        const est = Math.max(1, Math.min(100, shell.brightnessPct + step));
+        const est = Math.max(1, Math.min(100, shell.displayState.brightnessPct + step));
         root.showBar("brightness", est, false);
 
         const arg = step > 0 ? "+" + step + "%" : (-step) + "%-";
@@ -110,19 +121,19 @@ Item {
     }
 
     function _runBrightnessProbe(adjustCmd) {
-        brightnessProbe.command = ["bash", "-lc", adjustCmd + " >/dev/null 2>&1; " + root._brightnessDeviceScript + "; " + "pct=$(brightnessctl -d \"$device\" -m 2>/dev/null | cut -d',' -f4 | tr -d '%'); " + "printf '%s' \"${pct:-0}\""];
+        brightnessProbe.command = ["bash", "-c", adjustCmd + " >/dev/null 2>&1; " + root._brightnessDeviceScript + "; " + "pct=$(brightnessctl -d \"$device\" -m 2>/dev/null | cut -d',' -f4 | tr -d '%'); " + "printf '%s' \"${pct:-0}\""];
         brightnessProbe.running = false;
         brightnessProbe.running = true;
     }
 
     function kbdBrightnessAdjust(direction) {
-        kbdBrightnessProbe.command = ["bash", "-lc", "device=$(" + root._kbdLedScript + "); " + "[ -n \"$device\" ] || exit 1; " + "max=$(brightnessctl -d \"$device\" max 2>/dev/null); " + "cur=$(brightnessctl -d \"$device\" get 2>/dev/null); " + "step=$(( max / 10 )); [ \"$step\" -lt 1 ] && step=1; " + "dir=\"" + direction + "\"; " + "if [ \"$dir\" = cycle ]; then n=$((cur + step)); [ \"$n\" -gt \"$max\" ] && n=0; " + "elif [ \"$dir\" = up ]; then n=$((cur + step)); [ \"$n\" -gt \"$max\" ] && n=$max; " + "else n=$((cur - step)); [ \"$n\" -lt 0 ] && n=0; fi; " + "brightnessctl -d \"$device\" set \"$n\" >/dev/null; " + "pct=$(( n * 100 / max )); printf '%s' \"$pct\""];
+        kbdBrightnessProbe.command = ["bash", "-c", "device=$(" + root._kbdLedScript + "); " + "[ -n \"$device\" ] || exit 1; " + "max=$(brightnessctl -d \"$device\" max 2>/dev/null); " + "cur=$(brightnessctl -d \"$device\" get 2>/dev/null); " + "step=$(( max / 10 )); [ \"$step\" -lt 1 ] && step=1; " + "dir=\"" + direction + "\"; " + "if [ \"$dir\" = cycle ]; then n=$((cur + step)); [ \"$n\" -gt \"$max\" ] && n=0; " + "elif [ \"$dir\" = up ]; then n=$((cur + step)); [ \"$n\" -gt \"$max\" ] && n=$max; " + "else n=$((cur - step)); [ \"$n\" -lt 0 ] && n=0; fi; " + "brightnessctl -d \"$device\" set \"$n\" >/dev/null; " + "pct=$(( n * 100 / max )); printf '%s' \"$pct\""];
         kbdBrightnessProbe.running = false;
         kbdBrightnessProbe.running = true;
     }
 
     function touchpadAdjust(mode) {
-        touchpadProbe.command = ["bash", "-lc", "device=$(omarchy-hw-touchpad 2>/dev/null || true); " + "[ -n \"$device\" ] || exit 1; " + "state=\"" + JSON.stringify(root._touchpadStatePath) + "\"; " + "action=\"" + mode + "\"; " + "enable() { hyprctl keyword \"device[$device]:enabled\" true >/dev/null; rm -f \"$state\"; echo enabled; }; " + "disable() { hyprctl keyword \"device[$device]:enabled\" false >/dev/null; mkdir -p \"$(dirname \"$state\")\"; " + "printf 'device {\\n    name = %s\\n    enabled = false\\n}\\n' \"$device\" > \"$state\"; echo disabled; }; " + "case \"$action\" in on) enable;; off) disable;; toggle) if [ -f \"$state\" ]; then enable; else disable; fi;; esac"];
+        touchpadProbe.command = ["bash", "-c", "device=$(omarchy-hw-touchpad 2>/dev/null || true); " + "[ -n \"$device\" ] || exit 1; " + "state=\"" + JSON.stringify(root._touchpadStatePath) + "\"; " + "action=\"" + mode + "\"; " + "enable() { hyprctl keyword \"device[$device]:enabled\" true >/dev/null; rm -f \"$state\"; echo enabled; }; " + "disable() { hyprctl keyword \"device[$device]:enabled\" false >/dev/null; mkdir -p \"$(dirname \"$state\")\"; " + "printf 'device {\\n    name = %s\\n    enabled = false\\n}\\n' \"$device\" > \"$state\"; echo disabled; }; " + "case \"$action\" in on) enable;; off) disable;; toggle) if [ -f \"$state\" ]; then enable; else disable; fi;; esac"];
         touchpadProbe.running = false;
         touchpadProbe.running = true;
     }
@@ -132,46 +143,6 @@ Item {
 
         interval: 1200
         onTriggered: root.hide()
-    }
-
-    Timer {
-        id: capsPoll
-
-        interval: 300
-        repeat: true
-        running: true
-        onTriggered: {
-            capsProbe.running = false;
-            capsProbe.running = true;
-        }
-    }
-
-    Process {
-        id: volumeProbe
-
-        running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = this.text.split("|");
-                if (p.length !== 2)
-                    return;
-
-                const v = parseInt(p[0]);
-                const m = p[1].trim() === "true";
-                shell.audioVol = isNaN(v) ? 0 : v;
-                shell.audioMuted = m;
-                if (m)
-                    shell.audioIcon = shell.icoMute;
-                else if (isNaN(v) || v <= 0)
-                    shell.audioIcon = shell.icoVol1;
-                else if (v < 50)
-                    shell.audioIcon = shell.icoVol2;
-                else
-                    shell.audioIcon = shell.icoVol3;
-                root.showBar("volume", isNaN(v) ? 0 : v, m);
-            }
-        }
     }
 
     Process {
@@ -186,7 +157,7 @@ Item {
                     return;
 
                 root.showBar("brightness", pct, false);
-                shell.brightnessPct = pct;
+                shell.displayState.brightnessPct = pct;
             }
         }
     }
@@ -208,20 +179,6 @@ Item {
     }
 
     Process {
-        id: micMuteProbe
-
-        running: false
-        command: ["bash", "-lc", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle >/dev/null; " + "if pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | rg -q yes; then echo muted; else echo live; fi"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const muted = this.text.trim() === "muted";
-                root.showStatus("mic", muted ? "Mic muted" : "Mic on", !muted);
-            }
-        }
-    }
-
-    Process {
         id: touchpadProbe
 
         running: false
@@ -237,28 +194,31 @@ Item {
         }
     }
 
-    Process {
-        id: capsProbe
-
-        running: false
-        command: ["bash", "-lc", "hyprctl devices -j 2>/dev/null | jq -r '.keyboards[] | select(.main==true) | .capsLock'"]
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const on = this.text.trim() === "true";
-                if (!root._capsSeeded) {
-                    root._capsSeeded = true;
-                    root._lastCaps = on;
-                    return;
-                }
-                if (on === root._lastCaps)
-                    return;
-
-                root._lastCaps = on;
-                root.showStatus("caps", on ? "Caps on" : "Caps off", on);
-            }
+    function _syncCapsLock() {
+        if (!telemetry.capsLockKnown)
+            return;
+        const on = telemetry.capsLock;
+        if (!root._capsSeeded) {
+            root._capsSeeded = true;
+            root._lastCaps = on;
+            return;
         }
+        if (on === root._lastCaps)
+            return;
+
+        root._lastCaps = on;
+        root.showStatus("caps", on ? "Caps on" : "Caps off", on);
     }
 
-    Component.onCompleted: capsProbe.running = true
+    Connections {
+        target: root.telemetry
+
+        function onCapsLockChanged() {
+            root._syncCapsLock();
+        }
+
+        function onCapsLockKnownChanged() {
+            root._syncCapsLock();
+        }
+    }
 }

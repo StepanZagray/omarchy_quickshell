@@ -29,7 +29,7 @@ Item {
     readonly property real frameTopInset: view.omni.desktop
                                            ? view.omni.desktop.barInset : 0
     readonly property real frameBottomInset: view.omni.desktop
-                                              ? view.omni.desktop.frameThickness : 0
+                                              ? view.omni.desktop.chromeState.frameThickness : 0
 
     function centeredCardY(containerHeight, cardHeight) {
         const insideHeight = Math.max(0, containerHeight

@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import "../fx"
 
 // Audio detail — mute toggle + volume slider + output sink picker.
-// Sinks come from `wpctl status`; switching uses `wpctl set-default`.
+// PipeWire state and changes flow through Quickshell's native service.
 // Keyboard: 0 = mute, 1 = slider (left/right adjust ±5%), 2..N+1 sinks.
 // Enter activates the focused control (toggle, or set sink).
 Item {
@@ -16,11 +16,9 @@ Item {
 
     implicitHeight: col.implicitHeight + 8
 
-    Component.onCompleted: if (body.shell) body.shell.refreshAudioSinks()
-
     property int kbdIndex: 1   // start on the slider — most common adjust
     readonly property int _headerCount: 2
-    readonly property var _sinks: body.shell ? body.shell.audioSinks : []
+    readonly property var _sinks: body.shell ? body.shell.audioState.audioSinks : []
     readonly property int _kbdMax: _headerCount + _sinks.length
 
     function kbdHandle(event) {
@@ -31,8 +29,8 @@ Item {
             && (k === Qt.Key_Left || k === Qt.Key_Right)) {
             // Slider adjust by ±5%.
             const delta = (k === Qt.Key_Left) ? -5 : 5;
-            const cur = body.shell ? body.shell.audioVol : 0;
-            if (body.shell) body.shell.setVolume(cur + delta);
+            const cur = body.shell ? body.shell.audioState.audioVol : 0;
+            if (body.shell) body.shell.audioState.setVolume(cur + delta);
             return true;
         }
         if (k === Qt.Key_Up || k === Qt.Key_Left) {
@@ -47,11 +45,11 @@ Item {
             // 0 = mute button, 1 = slider (Enter toggles mute as a
             // shortcut), 2..N+1 = sink rows.
             if (body.kbdIndex < body._headerCount) {
-                if (body.shell) body.shell.toggleMute();
+                if (body.shell) body.shell.audioState.toggleMute();
                 return true;
             }
             const sink = body._sinks[body.kbdIndex - body._headerCount];
-            if (sink && body.shell) body.shell.setDefaultSink(sink.id);
+            if (sink && body.shell) body.shell.audioState.setDefaultSink(sink.id);
             return true;
         }
         return false;
@@ -74,12 +72,12 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 root: body.root
-                glyph: body.shell && body.shell.audioMuted
+                glyph: body.shell && body.shell.audioState.audioMuted
                        ? body.shell.icoMute
-                       : (body.shell ? body.shell.audioIcon : "󰕾")
-                label: body.shell && body.shell.audioMuted ? "UNMUTE" : "MUTE"
+                       : (body.shell ? body.shell.audioState.audioIcon : "󰕾")
+                label: body.shell && body.shell.audioState.audioMuted ? "UNMUTE" : "MUTE"
                 selected: body.kbdIndex === 0
-                onClicked: if (body.shell) body.shell.toggleMute()
+                onClicked: if (body.shell) body.shell.audioState.toggleMute()
             }
             QuickSlider {
                 anchors.left: muteBtn.right
@@ -87,11 +85,11 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 12
                 root: body.root
-                value: body.shell ? body.shell.audioVol : 0
+                value: body.shell ? body.shell.audioState.audioVol : 0
                 min: 0; max: 150
-                onCommitted: (v) => { if (body.shell) body.shell.setVolume(v); }
-                label: body.shell && body.shell.audioMuted ? "MUTED"
-                       : (body.shell ? body.shell.audioVol + "%" : "—")
+                onCommitted: (v) => { if (body.shell) body.shell.audioState.setVolume(v); }
+                label: body.shell && body.shell.audioState.audioMuted ? "MUTED"
+                       : (body.shell ? body.shell.audioState.audioVol + "%" : "—")
             }
         }
 
@@ -178,7 +176,7 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     body.kbdIndex = index + body._headerCount;
-                                    if (body.shell) body.shell.setDefaultSink(modelData.id);
+                                    if (body.shell) body.shell.audioState.setDefaultSink(modelData.id);
                                 }
                             }
                         }

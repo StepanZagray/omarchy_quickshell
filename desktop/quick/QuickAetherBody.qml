@@ -18,6 +18,7 @@ Item {
     signal close()
 
     implicitHeight: col.implicitHeight + 8
+    property bool searchableWallhaven: false
 
     // ---------- Mode ----------
     property string mode: "blueprints"   // "blueprints" | "wallhaven" | "themes"
@@ -37,8 +38,8 @@ Item {
 
     onModeChanged: {
         body.kbdIndex = body._headerCount;
-        if (mode === "blueprints" && body.shell && body.shell.aetherBlueprints.length === 0)
-            body.shell.refreshAetherBlueprints();
+        if (mode === "blueprints" && body.shell && body.shell.aetherState.aetherBlueprints.length === 0)
+            body.shell.aetherState.refreshAetherBlueprints();
         else if (mode === "wallhaven" && wallhaven.items.length === 0)
             wallhaven.refresh();
         else if (mode === "themes" && !themes.loaded)
@@ -46,12 +47,12 @@ Item {
     }
 
     Component.onCompleted: {
-        if (body.shell && body.shell.aetherBlueprints.length === 0)
-            body.shell.refreshAetherBlueprints();
+        if (body.shell && body.shell.aetherState.aetherBlueprints.length === 0)
+            body.shell.aetherState.refreshAetherBlueprints();
     }
 
     // ---------- Lists per mode ----------
-    readonly property var _bps: body.shell ? body.shell.aetherBlueprints.slice(0, 6) : []
+    readonly property var _bps: body.shell ? body.shell.aetherState.aetherBlueprints.slice(0, 6) : []
     readonly property var _wallhavenItems: wallhaven.items.slice(0, 8)
     readonly property var _themes: themes.items.slice(0, 8)
 
@@ -92,6 +93,20 @@ Item {
         if (k === Qt.Key_R && body.mode === "wallhaven") {
             wallhaven.refresh();
             return true;
+        }
+        if (body.mode === "wallhaven" && body.searchableWallhaven) {
+            if (k === Qt.Key_Backspace) {
+                if (wallhaven.query.length > 0)
+                    wallhaven.query = wallhaven.query.slice(0, -1);
+                return true;
+            }
+            if (event.text && event.text.length === 1) {
+                const ch = event.text;
+                if (ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127) {
+                    wallhaven.query += ch;
+                    return true;
+                }
+            }
         }
         if (k === Qt.Key_Up) {
             body.kbdIndex = Math.max(0, body.kbdIndex - 1);
@@ -135,7 +150,7 @@ Item {
         const ci = i - body._headerCount;
         if (body.mode === "blueprints") {
             if (ci < body._bps.length) {
-                if (body.shell) body.shell.applyAetherBlueprint(body._bps[ci].name);
+                if (body.shell) body.shell.aetherState.applyAetherBlueprint(body._bps[ci].name);
                 body.close();
             } else {
                 if (body.shell) body.shell.run("sh -c 'aether --generate \"$(aether --random-wallpaper)\"'");
@@ -194,16 +209,17 @@ Item {
         Text {
             text: {
                 if (body.mode === "blueprints")
-                    return body.shell && body.shell.aetherLoading
+                    return body.shell && body.shell.aetherState.aetherLoading
                            ? "LOADING…"
                            : (body.shell
-                              ? (body.shell.aetherBlueprints.length + " BLUEPRINTS")
+                              ? (body.shell.aetherState.aetherBlueprints.length + " BLUEPRINTS")
                               : "—");
                 if (body.mode === "wallhaven") {
                     const m = wallhaven.material ? "MATERIAL" : "NORMAL";
+                    const q = wallhaven.query.length > 0 ? "  ·  “" + wallhaven.query + "”" : "";
                     return wallhaven.loading
                            ? "LOADING…  ·  " + m
-                           : (wallhaven.items.length + " WALLPAPERS  ·  " + m);
+                           : (wallhaven.items.length + " WALLPAPERS  ·  " + m + q);
                 }
                 return themes.running ? "LOADING…"
                                       : (themes.items.length + " THEMES");
@@ -308,6 +324,18 @@ Item {
             visible: body.mode === "wallhaven"
             width: parent.width
             spacing: 8
+
+            Text {
+                visible: body.searchableWallhaven
+                width: parent.width
+                text: wallhaven.query.length > 0
+                      ? "SEARCH · " + wallhaven.query + "_"
+                      : "TYPE TO SEARCH WALLHAVEN"
+                color: body.root.inkDeep
+                font.family: body.root.mono
+                font.pixelSize: 10
+                font.letterSpacing: 1.5
+            }
 
             // Material toggle as the first focusable item in this mode.
             QuickButton {

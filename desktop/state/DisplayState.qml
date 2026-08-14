@@ -40,8 +40,8 @@ Item {
     readonly property string ensureSunset: "pgrep -x hyprsunset >/dev/null" + " || { uwsm app -- hyprsunset --gamma_max 200 >/dev/null 2>&1 &" + "      for i in 1 2 3 4 5 6 7 8; do" + "        hyprctl hyprsunset identity >/dev/null 2>&1 && break;" + "        sleep 0.08;" + "      done; }; "
 
     function openDisplay() {
-        if (shell.displayAnchorItem)
-            shell.anchorPopupTo(shell.displayAnchorItem);
+        if (shell.chromeState.displayAnchorItem)
+            shell.chromeState.anchorPopupTo(shell.chromeState.displayAnchorItem);
 
         displayProbe.running = true;
         root.displayRow = 0;
@@ -104,7 +104,7 @@ Item {
         id: displayProbe
 
         running: false
-        command: ["bash", "-lc", "m=$(hyprctl monitors -j 2>/dev/null" + " | jq -r '.[0] | [.name,(\"\\(.width)x\\(.height)\"),(.refreshRate|tostring),(.scale|tostring)] | join(\"|\")' 2>/dev/null);" + " b=$(brightnessctl get 2>/dev/null);" + " mb=$(brightnessctl max 2>/dev/null);" + " pct=100;" + " if [ -n \"$b\" ] && [ -n \"$mb\" ] && [ \"$mb\" -gt 0 ]; then pct=$(( b * 100 / mb )); fi;" + " printf '%s|%d' \"$m\" \"$pct\""]
+        command: ["bash", "-c", "m=$(hyprctl monitors -j 2>/dev/null" + " | jq -r '.[0] | [.name,(\"\\(.width)x\\(.height)\"),(.refreshRate|tostring),(.scale|tostring)] | join(\"|\")' 2>/dev/null);" + " b=$(brightnessctl get 2>/dev/null);" + " mb=$(brightnessctl max 2>/dev/null);" + " pct=100;" + " if [ -n \"$b\" ] && [ -n \"$mb\" ] && [ \"$mb\" -gt 0 ]; then pct=$(( b * 100 / mb )); fi;" + " printf '%s|%d' \"$m\" \"$pct\""]
 
         stdout: StdioCollector {
             onStreamFinished: {

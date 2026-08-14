@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import "../fx"
 
-// Battery detail — capacity bar + state line + power-profile selector
-// when powerprofilesctl is installed. Keyboard: arrows / Tab cycle the
+// Battery detail — capacity bar + state line + native power-profile selector.
+// Keyboard: arrows / Tab cycle the
 // available profiles, Enter sets the focused one.
 Item {
     id: body
@@ -15,12 +15,10 @@ Item {
 
     implicitHeight: col.implicitHeight + 8
 
-    Component.onCompleted: if (body.shell) body.shell.refreshPowerProfile()
-
-    readonly property bool hasProfile: nav && nav.powerProfile.length > 0
-                                       && nav.powerProfiles.length > 0
+    readonly property bool hasProfile: body.shell && body.shell.powerState.powerProfile.length > 0
+                                       && body.shell.powerState.powerProfiles.length > 0
     property int kbdIndex: 0
-    readonly property int _kbdMax: hasProfile ? body.shell.powerProfiles.length : 0
+    readonly property int _kbdMax: hasProfile ? body.shell.powerState.powerProfiles.length : 0
 
     function _profileGlyph(p) {
         if (p === "performance") return "󱐌";
@@ -31,7 +29,7 @@ Item {
     function kbdHandle(event) {
         if (!body.hasProfile) return false;
         const k = event.key;
-        const n = body.shell.powerProfiles.length;
+        const n = body.shell.powerState.powerProfiles.length;
         if (k === Qt.Key_Left || k === Qt.Key_Up) {
             body.kbdIndex = (body.kbdIndex - 1 + n) % n;
             return true;
@@ -41,8 +39,8 @@ Item {
             return true;
         }
         if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-            const name = body.shell.powerProfiles[body.kbdIndex];
-            if (name) body.shell.setPowerProfile(name);
+            const name = body.shell.powerState.powerProfiles[body.kbdIndex];
+            if (name) body.shell.powerState.setPowerProfile(name);
             return true;
         }
         return false;
@@ -72,12 +70,12 @@ Item {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: parent.width * Math.max(0, Math.min(1,
-                        (body.shell ? body.shell.batVal : 0) / 100))
+                        (body.shell ? body.shell.powerState.batVal : 0) / 100))
                     root: body.root
                     radius: 5
-                    color: body.shell && body.shell.batVal <= 10
+                    color: body.shell && body.shell.powerState.batVal <= 10
                            ? body.root.seal
-                           : (body.shell && body.shell.batVal <= 20
+                           : (body.shell && body.shell.powerState.batVal <= 20
                               ? body.root.indigo
                               : body.root.ink)
                     Behavior on width { NumberAnimation { duration: body.root.animationDuration; easing.type: Easing.InOutCubic } }
@@ -89,10 +87,10 @@ Item {
         Text {
             width: parent.width
             text: body.shell
-                  ? body.shell.batVal + "%"
-                    + "  ·  " + body.shell.batState.toUpperCase()
-                    + (body.shell.batPower >= 0.05
-                        ? "  ·  " + body.shell.batPower.toFixed(1) + "W"
+                  ? body.shell.powerState.batVal + "%"
+                    + "  ·  " + body.shell.powerState.batState.toUpperCase()
+                    + (body.shell.powerState.batPower >= 0.05
+                        ? "  ·  " + body.shell.powerState.batPower.toFixed(1) + "W"
                         : "")
                   : "—"
             color: body.root.inkDeep
@@ -122,7 +120,7 @@ Item {
                     width: parent.width
                     spacing: 8
                     Repeater {
-                        model: body.shell ? body.shell.powerProfiles : []
+                        model: body.shell ? body.shell.powerState.powerProfiles : []
                         delegate: QuickButton {
                             required property string modelData
                             required property int index
@@ -132,9 +130,9 @@ Item {
                             // Highlight either the currently active profile
                             // (theme = seal) OR the keyboard focus (also
                             // seal). When both match it's still seal.
-                            selected: (body.shell && body.shell.powerProfile === modelData)
+                            selected: (body.shell && body.shell.powerState.powerProfile === modelData)
                                       || body.kbdIndex === index
-                            onClicked: if (body.shell) body.shell.setPowerProfile(modelData)
+                            onClicked: if (body.shell) body.shell.powerState.setPowerProfile(modelData)
                         }
                     }
                 }

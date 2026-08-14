@@ -194,7 +194,7 @@ Item {
                 return ;
 
             const p = btn.mapToItem(null, btn.width / 2, btn.height / 2);
-            btn.root.showTooltip(btn.tooltip, p.x, p.y);
+            btn.root.chromeState.showTooltip(btn.tooltip, p.x, p.y);
         }
     }
 
@@ -213,11 +213,11 @@ Item {
         }
         onExited: {
             tipDelay.stop();
-            btn.root.hideTooltip(btn.tooltip);
+            btn.root.chromeState.hideTooltip(btn.tooltip);
         }
         onClicked: (e) => {
             tipDelay.stop();
-            btn.root.hideTooltip(btn.tooltip);
+            btn.root.chromeState.hideTooltip(btn.tooltip);
             if (e.button === Qt.RightButton)
                 btn.rightActivated();
             else

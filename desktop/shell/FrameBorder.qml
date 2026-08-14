@@ -28,7 +28,7 @@ Item {
     property string shellScreenName: ""
     readonly property real pw: width
     readonly property real ph: height
-    readonly property int thickness: root.frameThickness
+    readonly property int thickness: root.chromeState.frameThickness
     // 4px frame rail on every edge except the bar side (barInset there).
     readonly property int frameEdge: thickness
     readonly property int barInset: root.barInset
@@ -36,7 +36,7 @@ Item {
     readonly property int cutBottom: frameEdge
     readonly property int cutLeft: frameEdge
     readonly property int cutRight: frameEdge
-    readonly property color frameColor: root.frameBg
+    readonly property color frameColor: root.chromeState.frameBg
     // Opaque RGB — overall translucency is canvas.opacity so AA fringes are
     // opaque→transparent, then multiplied by opacity (blur-safe).
     readonly property color frameFill: Qt.rgba(frameColor.r, frameColor.g, frameColor.b, 1)
@@ -63,8 +63,8 @@ Item {
     readonly property real holeCornerRadius: root.frameCornerRadius
     readonly property real pocketCornerRadius: root.frameCornerRadius
     readonly property int cornerSteps: 48
-    readonly property bool widgetRequested: root.frameWidgetVisible && root.frameWidgetWidth > 0 && root.frameWidgetHeight > 0
-    readonly property bool widgetScreenMatches: !root.frameWidgetScreen || !fb.shellScreenName || root.frameWidgetScreen === fb.shellScreenName
+    readonly property bool widgetRequested: root.chromeState.frameWidgetVisible && root.chromeState.frameWidgetWidth > 0 && root.chromeState.frameWidgetHeight > 0
+    readonly property bool widgetScreenMatches: !root.chromeState.frameWidgetScreen || !fb.shellScreenName || root.chromeState.frameWidgetScreen === fb.shellScreenName
     readonly property bool widgetOnScreen: widgetRequested && widgetScreenMatches
     readonly property real holeX: cutLeft
     readonly property real holeY: cutTop
@@ -335,13 +335,13 @@ Item {
 
     // Snapshot the published CardWindow geometry into slot-local coords.
     function captureRootGeometry() {
-        const attachLeft = root.frameWidgetAttachLeft;
-        const attachRight = root.frameWidgetAttachRight;
-        const attachBottom = root.frameWidgetAttachBottom;
-        const fullLeft = attachLeft ? fb.holeX : Math.max(fb.holeX + fb.holeR, Math.min(fb.holeRight - fb.holeR, root.frameWidgetX));
-        const fullRight = attachRight ? fb.holeRight : Math.max(fullLeft, Math.min(fb.holeRight - fb.holeR, root.frameWidgetX + root.frameWidgetWidth));
-        const fullTop = attachBottom ? Math.max(fb.holeY + fb.holeR, Math.min(fb.holeBottom - fb.holeR, root.frameWidgetY)) : fb.holeY;
-        const fullBottom = attachBottom ? fb.holeBottom : Math.max(fb.holeY, Math.min(fb.holeBottom - fb.holeR, root.frameWidgetY + root.frameWidgetHeight));
+        const attachLeft = root.chromeState.frameWidgetAttachLeft;
+        const attachRight = root.chromeState.frameWidgetAttachRight;
+        const attachBottom = root.chromeState.frameWidgetAttachBottom;
+        const fullLeft = attachLeft ? fb.holeX : Math.max(fb.holeX + fb.holeR, Math.min(fb.holeRight - fb.holeR, root.chromeState.frameWidgetX));
+        const fullRight = attachRight ? fb.holeRight : Math.max(fullLeft, Math.min(fb.holeRight - fb.holeR, root.chromeState.frameWidgetX + root.chromeState.frameWidgetWidth));
+        const fullTop = attachBottom ? Math.max(fb.holeY + fb.holeR, Math.min(fb.holeBottom - fb.holeR, root.chromeState.frameWidgetY)) : fb.holeY;
+        const fullBottom = attachBottom ? fb.holeBottom : Math.max(fb.holeY, Math.min(fb.holeBottom - fb.holeR, root.chromeState.frameWidgetY + root.chromeState.frameWidgetHeight));
         return {
             "fullLeft": fullLeft,
             "fullRight": fullRight,
@@ -350,7 +350,7 @@ Item {
             "attachRight": attachRight,
             "attachLeft": attachLeft,
             "attachBottom": attachBottom,
-            "screenName": root.frameWidgetScreen
+            "screenName": root.chromeState.frameWidgetScreen
         };
     }
 
@@ -402,7 +402,7 @@ Item {
     // Opening one never mutates another slot's geometry — both morph in parallel.
     function syncWidgetReveal() {
         if (fb.widgetOnScreen) {
-            const owner = root.frameWidgetOwner;
+            const owner = root.chromeState.frameWidgetOwner;
             const geo = fb.captureRootGeometry();
             const slot = fb.acquireSlot(owner);
             const fresh = slot.owner !== owner || slot.reveal <= 0.001;
@@ -424,7 +424,7 @@ Item {
         fb.requestPaints();
         // frameWidgetVisible can land before geometry on the same publish;
         // retry next frame so the first open after reload still morphs.
-        if (root.frameWidgetVisible && (root.frameWidgetWidth <= 0 || root.frameWidgetHeight <= 0))
+        if (root.chromeState.frameWidgetVisible && (root.chromeState.frameWidgetWidth <= 0 || root.chromeState.frameWidgetHeight <= 0))
             Qt.callLater(fb.syncWidgetReveal);
 
     }
@@ -476,7 +476,7 @@ Item {
             fb.syncWidgetReveal();
         }
 
-        target: root
+        target: root.chromeState
     }
 
     // One presentation tree. When a pocket animates the root layer captures
@@ -656,7 +656,7 @@ Item {
             id: revealBehavior
 
             NumberAnimation {
-                duration: pocket.closing ? Math.round(fb.root.frameAnimationDuration * 0.6) : fb.root.frameAnimationDuration
+                duration: pocket.closing ? Math.round(fb.root.chromeState.frameAnimationDuration * 0.6) : fb.root.chromeState.frameAnimationDuration
                 easing.type: Easing.Linear
             }
 

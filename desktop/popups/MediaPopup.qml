@@ -8,11 +8,11 @@ CardWindow {
 
     required property var root
     property string shellScreenName: ""
-    readonly property string wantedScreen: root.popupAnchorScreen || root.focusedScreenName()
+    readonly property string wantedScreen: root.chromeState.popupAnchorScreen || root.chromeState.focusedScreenName()
     readonly property bool targetScreen: mediaPopup.wantedScreen.length === 0 || mediaPopup.shellScreenName.length === 0 || mediaPopup.wantedScreen === mediaPopup.shellScreenName
 
     theme: root
-    revealed: root.mediaVisible && mediaPopup.targetScreen
+    revealed: root.mediaState.mediaVisible && mediaPopup.targetScreen
     frameScreenName: mediaPopup.shellScreenName
     cardWidth: 448
     contentOpenDelayFactor: 0
@@ -25,29 +25,29 @@ CardWindow {
     bodyPaddingBottom: 16
     bodyPaddingLeft: 0
     bodyPaddingRight: -4
-    onDismiss: mediaPopup.root.mediaVisible = false
+    onDismiss: mediaPopup.root.mediaState.mediaVisible = false
     onRevealedChanged: {
         if (revealed)
             artFrame.reloadCoverArt();
     }
     onKeyPressed: function(event) {
         if (event.key === Qt.Key_Q) {
-            mediaPopup.root.mediaVisible = false;
+            mediaPopup.root.mediaState.mediaVisible = false;
             event.accepted = true;
         } else if (event.key === Qt.Key_Space) {
-            mediaPopup.root.musicToggle();
+            mediaPopup.root.mediaState.musicToggle();
             event.accepted = true;
         } else if (event.key === Qt.Key_Left) {
-            mediaPopup.root.musicPrev();
+            mediaPopup.root.mediaState.musicPrev();
             event.accepted = true;
         } else if (event.key === Qt.Key_Right) {
-            mediaPopup.root.musicNext();
+            mediaPopup.root.mediaState.musicNext();
             event.accepted = true;
         }
     }
 
     Connections {
-        target: mediaPopup.root
+        target: mediaPopup.root.mediaState
         function onMusicArtUrlChanged() {
             artFrame.reloadCoverArt();
         }
@@ -65,7 +65,7 @@ CardWindow {
                 id: artFrame
 
                 function reloadCoverArt() {
-                    const url = mediaPopup.root.musicArtUrl;
+                    const url = mediaPopup.root.mediaState.musicArtUrl;
                     coverArt.source = "";
                     if (url.length > 0)
                         coverArt.source = url;
@@ -84,7 +84,7 @@ CardWindow {
                     id: coverArt
 
                     anchors.fill: parent
-                    source: mediaPopup.root.musicArtUrl
+                    source: mediaPopup.root.mediaState.musicArtUrl
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
@@ -97,7 +97,7 @@ CardWindow {
 
                 Text {
                     anchors.centerIn: parent
-                    visible: mediaPopup.root.musicArtUrl.length === 0
+                    visible: mediaPopup.root.mediaState.musicArtUrl.length === 0
                         || coverArt.status !== Image.Ready
                     text: mediaPopup.root.icoMusic
                     color: mediaPopup.root.inkDeep
@@ -113,7 +113,7 @@ CardWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: mediaPopup.root.musicTitle.length > 0 ? mediaPopup.root.musicTitle : "Nothing playing"
+                    text: mediaPopup.root.mediaState.musicTitle.length > 0 ? mediaPopup.root.mediaState.musicTitle : "Nothing playing"
                     color: mediaPopup.root.ink
                     elide: Text.ElideRight
                     maximumLineCount: 2
@@ -125,7 +125,7 @@ CardWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: mediaPopup.root.musicArtist.length > 0 ? mediaPopup.root.musicArtist : "Start media in any MPRIS-capable app"
+                    text: mediaPopup.root.mediaState.musicArtist.length > 0 ? mediaPopup.root.mediaState.musicArtist : "Start media in any MPRIS-capable app"
                     color: mediaPopup.root.inkDeep
                     elide: Text.ElideRight
                     font.family: mediaPopup.root.mono
@@ -145,7 +145,7 @@ CardWindow {
                             "glyph": "󰒮",
                             "action": "prev"
                         }, {
-                            "glyph": mediaPopup.root.musicPlaying ? mediaPopup.root.icoPause : mediaPopup.root.icoPlay,
+                            "glyph": mediaPopup.root.mediaState.musicPlaying ? mediaPopup.root.icoPause : mediaPopup.root.icoPlay,
                             "action": "toggle"
                         }, {
                             "glyph": "󰒭",
@@ -160,14 +160,14 @@ CardWindow {
                             label: ""
                             implicitHeight: 36
                             implicitWidth: modelData.action === "toggle" ? implicitHeight + 12 : implicitHeight + 4
-                            enabled: mediaPopup.root.musicTitle.length > 0
+                            enabled: mediaPopup.root.mediaState.musicTitle.length > 0
                             onClicked: {
                                 if (modelData.action === "prev")
-                                    mediaPopup.root.musicPrev();
+                                    mediaPopup.root.mediaState.musicPrev();
                                 else if (modelData.action === "next")
-                                    mediaPopup.root.musicNext();
+                                    mediaPopup.root.mediaState.musicNext();
                                 else
-                                    mediaPopup.root.musicToggle();
+                                    mediaPopup.root.mediaState.musicToggle();
                             }
                         }
 

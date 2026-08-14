@@ -57,15 +57,15 @@ Item {
     }
 
     function openCalendar(screenName) {
-        if (shell.calendarAnchorItem)
-            shell.anchorPopupTo(shell.calendarAnchorItem);
+        if (shell.chromeState.calendarAnchorItem)
+            shell.chromeState.anchorPopupTo(shell.chromeState.calendarAnchorItem);
 
         // Prefer an explicit screen (bar click on that monitor); otherwise the
         // focused monitor. Never reuse a stale popupAnchorScreen from another
         // widget / earlier open.
-        const screen = (screenName && screenName.length > 0) ? screenName : shell.focusedScreenName();
-        shell.popupAnchorScreen = screen;
-        shell.frameWidgetScreen = screen;
+        const screen = (screenName && screenName.length > 0) ? screenName : shell.chromeState.focusedScreenName();
+        shell.chromeState.popupAnchorScreen = screen;
+        shell.chromeState.frameWidgetScreen = screen;
         root.calendarMonthOffset = 0;
         root.calendarTick++;
         root.selectedDay = (new Date()).getDate();

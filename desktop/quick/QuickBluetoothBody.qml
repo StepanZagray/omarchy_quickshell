@@ -2,7 +2,7 @@ import QtQuick
 import "../fx"
 
 // Bluetooth detail — power toggle, scan, paired/known device list with
-// connect/disconnect. bluez-tools backed (bt-adapter / bt-device).
+// connect/disconnect through Quickshell's native BlueZ service.
 // Keyboard: arrows / Tab move through header buttons and devices,
 // Enter activates.
 Item {
@@ -15,12 +15,10 @@ Item {
 
     implicitHeight: col.implicitHeight + 8
 
-    Component.onCompleted: if (body.shell) body.shell.refreshBluetooth()
-
     property int kbdIndex: 2
     readonly property int _headerCount: 2
-    readonly property var _visibleDevs: body.shell && body.shell.btPowered
-                                        ? body.shell.btDevices.slice(0, 8)
+    readonly property var _visibleDevs: body.shell && body.shell.connectivityState.btPowered
+                                        ? body.shell.connectivityState.btDevices.slice(0, 8)
                                         : []
     readonly property int _kbdMax: _headerCount + _visibleDevs.length
 
@@ -45,12 +43,12 @@ Item {
 
     function _activateAt(i) {
         body.kbdIndex = i;
-        if (i === 0) { if (body.shell) body.shell.btTogglePower(); return; }
-        if (i === 1) { if (body.shell) body.shell.btToggleScan(); return; }
+        if (i === 0) { if (body.shell) body.shell.connectivityState.btTogglePower(); return; }
+        if (i === 1) { if (body.shell) body.shell.connectivityState.btToggleScan(); return; }
         const dev = body._visibleDevs[i - body._headerCount];
         if (!dev || !body.shell) return;
-        if (dev.connected) body.shell.btDisconnect(dev.mac);
-        else body.shell.btConnect(dev.mac);
+        if (dev.connected) body.shell.connectivityState.btDisconnect(dev.mac);
+        else body.shell.connectivityState.btConnect(dev.mac);
     }
 
     Column {
@@ -68,12 +66,12 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: !body.shell ? "—"
-                      : !body.shell.btPowered ? "POWER OFF"
-                      : (body.shell.btDevices.length + " DEVICES"
-                         + (body.shell.btCount > 0
-                            ? "  ·  " + body.shell.btCount + " CONN"
+                      : !body.shell.connectivityState.btPowered ? "POWER OFF"
+                      : (body.shell.connectivityState.btDevices.length + " DEVICES"
+                         + (body.shell.connectivityState.btCount > 0
+                            ? "  ·  " + body.shell.connectivityState.btCount + " CONN"
                             : "")
-                         + (body.shell.btScanning ? "  ·  SCANNING" : ""))
+                         + (body.shell.connectivityState.btScanning ? "  ·  SCANNING" : ""))
                 color: body.root.inkDeep
                 font.family: body.root.mono
                 font.pixelSize: 10
@@ -85,15 +83,15 @@ Item {
                 spacing: 8
                 QuickButton {
                     root: body.root
-                    label: body.shell && body.shell.btPowered ? "POWER OFF" : "POWER ON"
+                    label: body.shell && body.shell.connectivityState.btPowered ? "POWER OFF" : "POWER ON"
                     selected: body.kbdIndex === 0
-                    onClicked: if (body.shell) body.shell.btTogglePower()
+                    onClicked: if (body.shell) body.shell.connectivityState.btTogglePower()
                 }
                 QuickButton {
                     root: body.root
-                    label: body.shell && body.shell.btScanning ? "SCANNING" : "SCAN"
-                    selected: body.kbdIndex === 1 || (body.shell && body.shell.btScanning)
-                    onClicked: if (body.shell) body.shell.btToggleScan()
+                    label: body.shell && body.shell.connectivityState.btScanning ? "SCANNING" : "SCAN"
+                    selected: body.kbdIndex === 1 || (body.shell && body.shell.connectivityState.btScanning)
+                    onClicked: if (body.shell) body.shell.connectivityState.btToggleScan()
                 }
             }
         }
@@ -169,7 +167,7 @@ Item {
         }
 
         Text {
-            visible: body.shell && body.shell.btPowered && body.shell.btDevices.length === 0
+            visible: body.shell && body.shell.connectivityState.btPowered && body.shell.connectivityState.btDevices.length === 0
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: "NO DEVICES — TAP SCAN"

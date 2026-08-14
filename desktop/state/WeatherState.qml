@@ -26,7 +26,7 @@ Item {
     property var weatherForecast: []
     property string weatherUpdatedAt: ""
     readonly property bool weatherIsNight: {
-        shell.mm;
+        shell.powerState.mm;
         const sr = root.parseClock(root.weatherSunrise);
         const ss = root.parseClock(root.weatherSunset);
         if (sr < 0 || ss < 0)
@@ -121,7 +121,7 @@ Item {
         id: weatherProbe
 
         running: false
-        command: ["bash", "-lc", "URL=" + JSON.stringify(root.weatherUrl) + ";" + " j=$(curl -fsS --max-time 5 \"$URL\" 2>/dev/null);" + " if [ -z \"$j\" ]; then printf 'ERR'; exit 0; fi;" + " data=$(printf '%s' \"$j\" | jq -r '" + "  .current_condition[0] as $c" + "  | .weather as $w" + "  | .nearest_area[0] as $a" + "  | [$a.areaName[0].value, $c.temp_C, $c.FeelsLikeC," + "     $c.windspeedKmph, $c.winddir16Point, $c.humidity, $c.uvIndex," + "     $c.weatherDesc[0].value, $c.weatherCode," + "     $w[0].astronomy[0].sunrise, $w[0].astronomy[0].sunset," + "     $w[0].maxtempC, $w[0].mintempC," + "     $w[1].date, $w[1].maxtempC, $w[1].mintempC, $w[1].hourly[4].weatherCode," + "     $w[2].date, $w[2].maxtempC, $w[2].mintempC, $w[2].hourly[4].weatherCode]" + "  | map(tostring) | join(\"|\")');" + " printf 'OK|%s' \"$data\""]
+        command: ["bash", "-c", "URL=" + JSON.stringify(root.weatherUrl) + ";" + " j=$(curl -fsS --max-time 5 \"$URL\" 2>/dev/null);" + " if [ -z \"$j\" ]; then printf 'ERR'; exit 0; fi;" + " data=$(printf '%s' \"$j\" | jq -r '" + "  .current_condition[0] as $c" + "  | .weather as $w" + "  | .nearest_area[0] as $a" + "  | [$a.areaName[0].value, $c.temp_C, $c.FeelsLikeC," + "     $c.windspeedKmph, $c.winddir16Point, $c.humidity, $c.uvIndex," + "     $c.weatherDesc[0].value, $c.weatherCode," + "     $w[0].astronomy[0].sunrise, $w[0].astronomy[0].sunset," + "     $w[0].maxtempC, $w[0].mintempC," + "     $w[1].date, $w[1].maxtempC, $w[1].mintempC, $w[1].hourly[4].weatherCode," + "     $w[2].date, $w[2].maxtempC, $w[2].mintempC, $w[2].hourly[4].weatherCode]" + "  | map(tostring) | join(\"|\")');" + " printf 'OK|%s' \"$data\""]
 
         stdout: StdioCollector {
             onStreamFinished: {

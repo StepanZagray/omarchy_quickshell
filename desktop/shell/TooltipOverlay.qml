@@ -19,7 +19,7 @@ PanelWindow {
 
     // Keep alive briefly so the fade-out can play before the window is
     // torn down on first show; afterwards visibility tracks reveal.
-    property real reveal: root.tooltipShown ? 1 : 0
+    property real reveal: root.chromeState.tooltipShown ? 1 : 0
     Behavior on reveal {
         NumberAnimation {
             duration: tooltipOverlay.root.animationDuration
@@ -38,7 +38,7 @@ PanelWindow {
         height: tipLabel.implicitHeight + padV * 2
 
         x: {
-            const center = tooltipOverlay.root.tooltipBarX;
+            const center = tooltipOverlay.root.chromeState.tooltipBarX;
             return Math.max(4, Math.min(parent.width - width - 4, center - width / 2));
         }
         y: tooltipOverlay.root.barHeight + gap
@@ -62,7 +62,7 @@ PanelWindow {
             Text {
                 id: tipLabel
                 anchors.centerIn: parent
-                text: tooltipOverlay.root.tooltipText
+                text: tooltipOverlay.root.chromeState.tooltipText
                 color: tooltipOverlay.root.ink
                 font.family: tooltipOverlay.root.mono
                 font.pixelSize: 10

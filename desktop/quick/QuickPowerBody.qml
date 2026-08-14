@@ -101,7 +101,7 @@ Item {
         id: availabilityProbe
 
         running: false
-        command: ["bash", "-lc", "if omarchy-toggle-enabled suspend-off; then s=0; else s=1; fi; " + "if omarchy-hibernation-available; then h=1; else h=0; fi; " + "printf '%s|%s' \"$s\" \"$h\""]
+        command: ["bash", "-c", "if omarchy-toggle-enabled suspend-off; then s=0; else s=1; fi; " + "if omarchy-hibernation-available; then h=1; else h=0; fi; " + "printf '%s|%s' \"$s\" \"$h\""]
 
         stdout: StdioCollector {
             onStreamFinished: {

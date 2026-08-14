@@ -239,7 +239,8 @@ Everything lives under `desktop/`. `Desktop.qml` is the shell facade: the taskba
 | `Desktop.qml` | Shell facade, theme pass-through, icon constants, state wiring. |
 | `bar/` | Taskbar (`Bar`, `Module`, `Workspace`, …). |
 | `popups/` | Card-window surfaces and popup-only controls (`OsdPopup`, media, calendar, …). |
-| `state/OsdState.qml` | OSD logic, pamixer/brightnessctl, auto-hide. |
+| `state/OsdState.qml` | OSD logic, native PipeWire audio, brightnessctl, auto-hide. |
+| `state/KernelTelemetry.qml` | One idle-aware reader for CPU, memory, network bytes, and Caps Lock. |
 | `state/InputState.qml` | Keyboard layout tracking for the bar language indicator. |
 | `quick/` | Quick-mode detail bodies and quick-panel controls. |
 | `services/` | Desktop-wide services shared by more than one feature. |
@@ -272,7 +273,7 @@ Common tweaks:
 | Palette result cap | `maxResults` in `omnimenu/SearchModel.qml`. |
 | Score weights | The four `*Score` properties in `omnimenu/SearchModel.qml`. |
 | Quick-tile order / actions | `base` array in `omnimenu/data/Tiles.js`. |
-| Telemetry interval | `Timer { interval: ... }` blocks in the matching `state/*State.qml`. |
+| Kernel telemetry cadence | The persistent reader loop in `state/KernelTelemetry.qml`. |
 | Drift animation | `driftDelay` / `driftAnim` in `Theme.qml`. |
 | Shell motion (popups, OSD, tooltips) | `animationDuration` in `Theme.qml` — use with `Easing.InOutCubic`; see [extend.md](./extend.md#shell-motion). |
 
@@ -287,7 +288,7 @@ Volume and brightness keys are wired in `~/.config/hypr/bindings.conf` to `qs -c
 | Volume | Multimedia keys | Bar + % |
 | Brightness | Display brightness keys | Bar + % |
 | Keyboard brightness | Kbd brightness keys | Bar + % |
-| Caps lock | Caps key (polled) | Status label |
+| Caps lock | Caps LED state change | Status label |
 | Mic mute | `XF86AudioMicMute` | Status label |
 | Touchpad | Touchpad toggle keys | Status label |
 | Layout | Alt+Shift toggle | Bar indicator (US / UA) |
@@ -318,11 +319,12 @@ qs -n -d -c desktop
 | quickshell | Runtime. |
 | hyprland | Workspace state, keybinds, autostart hook. |
 | omarchy | Live theme palette and the `omarchy-menu <verb>` dispatcher. |
-| python3 | Parses `.desktop` files. |
+| python3 | Parses `.desktop` files and reads low-level kernel telemetry without process churn. |
 | uwsm | `uwsm-app` scope wrapper for spawned apps. |
-| pamixer | Audio mute query. |
-| bluetoothctl | Bluetooth power and connection state. |
-| nmcli | Wifi signal strength when no ethernet is up. |
+| pipewire | Native volume, mute, microphone, and output state. |
+| bluez | Native Bluetooth power, discovery, and connection state. |
+| upower, power-profiles-daemon | Native battery and power-profile state. |
+| iwd | Wi-Fi connection state, scanning, and actions. |
 | brightnessctl | Backlight slider in the display popup. |
 | hyprsunset | Color temperature and gamma in the display popup. |
 | yq | Provides `tomlq` for the theme-set hook's TOML-to-JSON pass. |
@@ -336,7 +338,7 @@ qs -n -d -c desktop
 | `Could not open config file at "desktop"` | Use `-c desktop`, not `-p desktop`. `-c` resolves to `~/.config/quickshell/desktop/shell.qml`. |
 | Palette doesn't appear on SUPER + SPACE | Confirm the keybind targets `qs -c desktop ipc call palette toggle`, not the old `omni-menu/toggle.sh`. |
 | Theme colours don't update on `omarchy theme set` | Check `~/.config/omarchy/current/theme.name` exists and is being rewritten. The desktop uses it as the reload trigger. |
-| Workspace switch feels laggy | Bump `wsProbe`'s `Timer { interval: ... }` from 500ms down to 150ms in `state/WorkspaceState.qml`, or wire it to Hyprland's IPC socket. |
+| Workspace state is stale | Check Quickshell's Hyprland integration is connected; workspaces now update from its event-driven object model. |
 | Qt version mismatch warning | `quickshell` was built against an older Qt minor. Rebuild the package against your current Qt. |
 
 ## License

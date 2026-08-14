@@ -10,7 +10,7 @@ CardWindow {
 
     required property var root
     property string shellScreenName: ""
-    readonly property string wantedScreen: root.popupAnchorScreen || root.focusedScreenName()
+    readonly property string wantedScreen: root.chromeState.popupAnchorScreen || root.chromeState.focusedScreenName()
     readonly property bool targetScreen: powerMenuPopup.wantedScreen.length === 0 || powerMenuPopup.shellScreenName.length === 0 || powerMenuPopup.wantedScreen === powerMenuPopup.shellScreenName
 
     theme: root
