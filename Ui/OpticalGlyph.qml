@@ -1,0 +1,75 @@
+import QtQuick
+import qs.Commons
+
+Item {
+  id: root
+
+  property string text: ""
+  property string fontFamily: Style.font.family
+  property real fontSize: Style.font.body
+  property int fontWeight: Font.Normal
+  property real fontLetterSpacing: 0
+  property color color: Color.foreground
+  property int renderType: Text.NativeRendering
+  property bool centerPaintedVertically: false
+  property bool debugBounds: false
+
+  readonly property int renderedFontSize: Math.max(1, Math.round(fontSize))
+  readonly property real tightWidth: Math.max(1, glyphMetrics.tightBoundingRect.width)
+  readonly property real tightHeight: Math.max(1, glyphMetrics.tightBoundingRect.height)
+  readonly property real horizontalCorrection: glyph.implicitWidth / 2 - (glyphMetrics.tightBoundingRect.x + tightWidth / 2)
+  readonly property real verticalCorrection: centerPaintedVertically
+    ? glyph.implicitHeight / 2
+      - (glyph.baselineOffset + glyphMetrics.tightBoundingRect.y + tightHeight / 2)
+    : 0
+  readonly property real paintedCenterX: glyph.x + glyphMetrics.tightBoundingRect.x + tightWidth / 2
+  readonly property real paintedCenterY: glyph.y + glyph.baselineOffset
+    + glyphMetrics.tightBoundingRect.y + tightHeight / 2
+  readonly property real baselineY: glyph.y + glyph.baselineOffset
+
+  implicitWidth: glyph.implicitWidth
+  implicitHeight: glyph.implicitHeight
+
+  TextMetrics {
+    id: glyphMetrics
+    font.family: root.fontFamily
+    font.pixelSize: root.renderedFontSize
+    font.weight: root.fontWeight
+    font.letterSpacing: root.fontLetterSpacing
+    text: root.text
+  }
+
+  Text {
+    id: glyph
+    // Center the pixels that the glyph actually paints, rather than the font's
+    // asymmetric line box. This keeps every Nerd Font icon centered in the
+    // same square toolbar canvas without per-icon offsets.
+    anchors.centerIn: parent
+    anchors.horizontalCenterOffset: root.horizontalCorrection
+    anchors.verticalCenterOffset: root.verticalCorrection
+    text: root.text
+    color: root.color
+    font.family: root.fontFamily
+    font.pixelSize: root.renderedFontSize
+    font.weight: root.fontWeight
+    font.letterSpacing: root.fontLetterSpacing
+    renderType: root.renderType
+  }
+
+  Rectangle {
+    visible: root.debugBounds
+    anchors.fill: parent
+    color: "transparent"
+    border.width: 1
+    border.color: "#4488ff"
+  }
+
+  Rectangle {
+    visible: root.debugBounds
+    x: 0
+    y: Math.round(root.baselineY)
+    width: parent.width
+    height: 1
+    color: "#44ff88"
+  }
+}

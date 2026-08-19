@@ -1,0 +1,23 @@
+#!/bin/bash
+
+# Keep shell-path-sensitive commands on the user-owned fork. Everything else
+# remains the packaged Omarchy command center.
+custom_bin=${BASH_SOURCE[0]%/*}
+
+case "${1:-} ${2:-}" in
+  "restart shell")
+    shift 2
+    exec "$custom_bin/omarchy-restart-shell" "$@"
+    ;;
+  "debug idle")
+    shift 2
+    exec "$custom_bin/omarchy-debug-idle" "$@"
+    ;;
+esac
+
+if [[ ${1:-} == "shell" ]]; then
+  shift
+  exec "$custom_bin/omarchy-shell" "$@"
+fi
+
+exec /usr/bin/omarchy "$@"

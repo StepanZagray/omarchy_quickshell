@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "omarchy.system-menu",
+  "name": "System Menu",
+  "version": "1.0.0",
+  "author": "Omarchy",
+  "description": "Frame-attached system power actions",
+  "kinds": ["panel"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "SystemMenu.qml"
+  }
+}

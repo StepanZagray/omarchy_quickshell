@@ -1,0 +1,137 @@
+# Project-local shell styling, layered on top of both the active theme and
+# Omarchy's machine-level override. This file is colocated with the custom
+# Quickshell fork, survives theme switches, and hot-reloads on save.
+#
+# This ports the design of ~/.config/quickshell/desktop onto Omarchy's shell.
+#
+# Palette mapping from that shell's Palette.js to Omarchy's role names:
+#
+#   paper   (background) -> background
+#   ink     (foreground) -> foreground
+#   sumi    (color8)     -> muted
+#   indigo  (accent)     -> accent
+#   seal    (color1)     -> urgent      <-- the load-bearing one
+#
+# `seal` was that shell's active/alert accent: active workspace, gauges, hover
+# text, OSD fill. Omarchy derives `urgent` from color1, so `urgent` carries it.
+#
+# IMPORTANT -- why there are no `text` keys below.
+# Omarchy resolves color tokens with two different functions (Commons/Color.qml):
+#   * composed()/flatColor() -- backgrounds, borders, scrims, selected-background.
+#     These DO understand role names like "foreground"/"urgent".
+#   * pick()                 -- every *.text, *.text-error, selected-text,
+#     countdown, and bar.active key. These return the raw string, so a role
+#     name lands in QML as an invalid color and renders near-black.
+# Their built-in fallbacks are already the values we want (bar.text ->
+# foreground, bar.active -> urgent, lock/polkit text-error -> urgent), so those
+# keys are deliberately left unset rather than written as theme-locked hex.
+
+[bar]
+# Glass. The frame that used to paint this at paper alpha 0.70 is gone, so the
+# bar carries its own translucency and Hyprland blurs it
+# (hypr/looknfeel.lua sets layer_rule blur + ignore_alpha 0.4 on omarchy-bar).
+background       = "background"
+background-alpha = 0.7
+# 28px matched the old top rail; Omarchy's default is 26.
+scale-with-font  = true
+size-horizontal  = 28
+size-vertical    = 28
+
+[font]
+# base-size 12 reproduces the old scale closely: it derives caption 10 and
+# body-small 11, that shell's two most-used sizes, and body 12, which was the
+# clock and bar glyph size.
+base-size = 12
+
+[controls]
+# These all resolve role names correctly. Flat ink washes, no heavy borders on
+# rest state, 0.08 ink hover fill, seal-tinted selected row.
+normal-color        = "foreground"
+normal-fill-alpha   = 0.03
+normal-border       = "foreground"
+normal-border-width = 1
+normal-border-alpha = 0.18
+
+hover-cursor-color        = "foreground"
+hover-cursor-fill-alpha   = 0.08
+hover-cursor-border       = "foreground"
+hover-cursor-border-width = 1
+hover-cursor-border-alpha = 0.18
+
+focus-color        = "foreground"
+focus-fill-alpha   = 0.08
+focus-border       = "foreground"
+focus-border-width = 1
+focus-border-alpha = 0.18
+
+# rowSel was rgba(seal, 0.18).
+selected-color        = "urgent"
+selected-fill-alpha   = 0.18
+selected-border       = "urgent"
+selected-border-width = 0
+selected-border-alpha = 1.0
+
+pressed-fill-alpha   = 0.22
+selection-fill-alpha = 0.35
+
+[popups]
+# Hairline borders instead of Omarchy's 2px active-border gradient. The old
+# shell drew every card with `sep` = rgba(ink, 0.18) at 1px.
+background       = "background"
+background-alpha = 0.7
+border           = "foreground"
+border-alpha     = 0.18
+border-width     = 1
+
+[tooltip]
+background       = "background"
+background-alpha = 0.7
+border           = "foreground"
+border-alpha     = 0.18
+
+[notifications]
+background       = "background"
+background-alpha = 0.7
+border           = "foreground"
+border-alpha     = 0.18
+border-width     = 1
+
+[menu]
+background                = "background"
+background-alpha          = 0.7
+border                    = "foreground"
+border-alpha              = 0.18
+scrim                     = "background"
+scrim-alpha               = 0.5
+selected-background       = "urgent"
+selected-background-alpha = 0.18
+selected-border           = "urgent"
+selected-border-alpha     = 0.25
+
+[polkit]
+background       = "background"
+background-alpha = 0.7
+border           = "foreground"
+border-error     = "urgent"
+border-alpha     = 0.18
+scrim            = "background"
+scrim-alpha      = 0.5
+accent           = "urgent"
+
+[lock]
+background       = "background"
+background-alpha = 0.7
+border           = "foreground"
+border-active    = "urgent"
+border-error     = "urgent"
+border-alpha     = 0.18
+selection        = "urgent"
+selection-alpha  = 0.45
+
+[image-picker]
+scrim                   = "background"
+scrim-alpha             = 0.5
+selected-border         = "urgent"
+selected-border-alpha   = 1.0
+unselected-border       = "foreground"
+unselected-border-alpha = 0.18
