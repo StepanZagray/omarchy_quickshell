@@ -3,7 +3,6 @@
 // This keeps the current value stronger than the user's temporary target.
 
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 
 // Emits `hovered(bool)` so panels with their own keyboard cursor model
@@ -51,7 +50,6 @@ BorderSurface {
         ? shell.chromeTheme.animationDuration : Style.animationDuration
     readonly property color _litFill: Util.alpha(root.accent, 0.20)
     readonly property color _contentColor: root.lit ? root.accent : root.foreground
-    readonly property var _tooltipBorderSpec: Border.localOrSurfaceSpec("tooltip", "border", root.tooltipBorder, Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
     property color _borderColor: root.lit ? root.accent : root.separator
     property real _borderWidth: root.lit ? 2 : 1
     readonly property real _reservedBorderTop: bordered ? 2 : 0
@@ -94,29 +92,13 @@ BorderSurface {
     color: root.filled ? root._litFill : (root.targeted ? "transparent" : root.background)
     borderSpec: bordered ? Border.flat(root._borderColor, root._borderWidth) : Border.none()
 
-    ToolTip {
+    PanelToolTip {
         visible: root.tooltipText !== "" && mouseArea.containsMouse
         text: root.tooltipText
-        delay: 400
-        padding: 0
-
-        background: BorderSurface {
-            color: root.tooltipBackground
-            borderSpec: root._tooltipBorderSpec
-            radius: 0
-        }
-
-        contentItem: Text {
-            text: root.tooltipText
-            color: root.tooltipForeground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            leftPadding: Border.left(root._tooltipBorderSpec) + Style.spacing.controlPaddingX
-            rightPadding: Border.right(root._tooltipBorderSpec) + Style.spacing.controlPaddingX
-            topPadding: Border.top(root._tooltipBorderSpec) + Style.spacing.controlPaddingY
-            bottomPadding: Border.bottom(root._tooltipBorderSpec) + Style.spacing.controlPaddingY
-        }
-
+        panelBackground: root.tooltipBackground
+        panelForeground: root.tooltipForeground
+        panelBorder: root.tooltipBorder
+        fontFamily: root.fontFamily
     }
 
     Row {
