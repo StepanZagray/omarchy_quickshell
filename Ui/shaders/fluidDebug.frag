@@ -5,7 +5,7 @@
 // Everything from `hash21` down to `swimDisplacement` is copied VERBATIM from
 // fluidShader.frag, and tests/fluid-contract.sh asserts the two blocks stay
 // byte-identical. Only three things differ: there is no mask (the whole surface
-// draws), the palette is one three-stop ramp instead of two, and uStage stops
+// draws), the palette is one four-stop ramp instead of two, and uStage stops
 // the pipeline early to display an intermediate value.
 //
 // Stages:
@@ -37,10 +37,11 @@ layout(std140, binding = 0) uniform buf {
     float uStage;
     float uSaturation;
     float uBrightness;
-    vec2 uSplits;
+    vec3 uSplits;
     vec4 uStop0;
     vec4 uStop1;
     vec4 uStop2;
+    vec4 uStop3;
 };
 
 // ---- shared block: must match fluidShader.frag byte for byte ----
@@ -98,6 +99,20 @@ vec4 ramp(float t, vec4 stop0, vec4 stop1, vec4 stop2, vec2 splits) {
     const float soft = 0.10;
     vec4 color = mix(stop0, stop1, smoothstep(splits.x - soft, splits.x + soft, t));
     return mix(color, stop2, smoothstep(splits.y - soft, splits.y + soft, t));
+}
+
+vec4 ramp4(float t, vec4 stop0, vec4 stop1, vec4 stop2, vec4 stop3,
+           vec3 splits) {
+    t = clamp(t, 0.0, 1.0);
+    float soft0 = min(0.10, 0.5 * min(splits.x, splits.y - splits.x));
+    float soft1 = min(0.10, 0.5 * min(splits.y - splits.x, splits.z - splits.y));
+    float soft2 = min(0.10, 0.5 * min(splits.z - splits.y, 1.0 - splits.z));
+    vec4 color = mix(stop0, stop1,
+                     smoothstep(splits.x - soft0, splits.x + soft0, t));
+    color = mix(color, stop2,
+                smoothstep(splits.y - soft1, splits.y + soft1, t));
+    return mix(color, stop3,
+               smoothstep(splits.z - soft2, splits.z + soft2, t));
 }
 
 // Lift saturation and brightness after the ramp. Colours arrive premultiplied,
@@ -169,7 +184,7 @@ void main() {
     } else if (stage == 7) {
         rgb = vec3(ribbon);
     } else {
-        vec4 color = ramp(ribbon, uStop0, uStop1, uStop2, uSplits);
+        vec4 color = ramp4(ribbon, uStop0, uStop1, uStop2, uStop3, uSplits);
         color.rgb = grade(color.rgb, color.a, uSaturation, uBrightness);
         float crest = pow(smoothstep(0.55, 1.0, ribbon), 8.0);
         color.rgb += vec3(uSheen * crest * color.a);

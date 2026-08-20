@@ -1,6 +1,7 @@
 module qs.Ui
 
 singleton FluidField 1.0 FluidField.qml
+FluidMaskPublisher 1.0 FluidMaskPublisher.qml
 FluidSurface 1.0 FluidSurface.qml
 BarIndicator 1.0 BarIndicator.qml
 BarIconButton 1.0 BarIconButton.qml
@@ -35,6 +36,7 @@ PopupCard 1.0 PopupCard.qml
 SearchableDropdown 1.0 SearchableDropdown.qml
 SpeedTestOverlay 1.0 SpeedTestOverlay.qml
 TextField 1.0 TextField.qml
+TooltipBubble 1.0 TooltipBubble.qml
 Toggle 1.0 Toggle.qml
 ToggleSwitch 1.0 ToggleSwitch.qml
 WidgetButton 1.0 WidgetButton.qml

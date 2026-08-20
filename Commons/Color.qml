@@ -21,9 +21,9 @@ QtObject {
   property color accent: "#cacccc"
   readonly property color accent1: accent
   property color accent2: "#a55555"
-  // Third fluid-field stop for the selected state. Themes that define color2 get
-  // it; the rest fall back to accent2 so the ramp degrades to two colours
-  // rather than to an undefined value.
+  // Terminal palette roles used by the selected fluid field. Keep color1
+  // distinct from urgent: a theme may define a separate semantic red.
+  property color color1: urgent
   property color color2: accent2
   property color urgent: "#a55555"
   property color muted: "#707880"
@@ -64,6 +64,7 @@ QtObject {
     if (role === "foreground" || role === "text") return root.foreground
     if (role === "accent" || role === "accent1") return root.accent1
     if (role === "accent2") return root.accent2
+    if (role === "color1") return root.color1
     if (role === "color2") return root.color2
     if (role === "urgent") return root.urgent
     if (role === "muted") return root.muted
@@ -181,6 +182,7 @@ QtObject {
     else inkDeep = foreground
     if (!foundAccent && color4Value.length > 0) accent = color4Value
     if (!foundAccent2) accent2 = color1Value.length > 0 ? color1Value : urgent
+    color1 = color1Value.length > 0 ? color1Value : urgent
     color2 = color2Value.length > 0 ? color2Value : accent2
     if (!foundMuted) muted = color8Value.length > 0 ? color8Value : foreground
   }

@@ -53,6 +53,10 @@ QtObject {
     // or hex colors. Set a state's border width to 0 to drop that border.
     property var styleOverrides: ({
     })
+    // Project-level escape hatch for the shared animated control fill. When
+    // disabled, controls retain their ordinary solid state fills and
+    // FluidSurface does not create any per-output shader windows.
+    readonly property bool fluidEffectsEnabled: boolToken(styleOverrides["fluid-effects"], true)
     readonly property string normalColorToken: styleString("normal-color", "foreground")
     readonly property string hoverColorToken: styleString("hover-cursor-color", "foreground")
     readonly property string selectedColorToken: styleString("selected-color", "foreground")

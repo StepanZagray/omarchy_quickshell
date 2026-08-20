@@ -1096,7 +1096,9 @@ Item {
         color: root.customFrameActive || root.transparent ? "transparent" : root.background
         surfaceFormat.opaque: false
         WlrLayershell.namespace: "omarchy-bar"
-        WlrLayershell.layer: root.customFrameActive ? WlrLayer.Overlay : WlrLayer.Top
+        // Keep all button content above the one shared Top-layer fluid field,
+        // including bottom and vertical bar layouts without custom frame chrome.
+        WlrLayershell.layer: WlrLayer.Overlay
 
         ScreenMoveRemap {
             id: remapGuard
@@ -1179,27 +1181,11 @@ Item {
                 }
             }
 
-            BorderSurface {
+            TooltipBubble {
                 id: tooltipBubble
 
-                implicitWidth: tooltipLabel.implicitWidth + 20
-                implicitHeight: tooltipLabel.implicitHeight + 14
-                color: Color.tooltip.background
-                borderSpec: Border.surfaceSpec("tooltip", "border", Color.tooltip.border, 1)
-                radius: Style.frameCornerRadius
-
-                Text {
-                    id: tooltipLabel
-
-                    anchors.centerIn: parent
-                    text: root.tooltipText
-                    color: Color.tooltip.text
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-
+                text: root.tooltipText
+                fontFamily: root.fontFamily
             }
 
         }

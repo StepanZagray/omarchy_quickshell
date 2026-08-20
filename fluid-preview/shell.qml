@@ -18,8 +18,8 @@ import qs.Ui
 //
 // The ShaderEffect below is inlined rather than importing Ui/FluidSurface.qml:
 // that directory's qmldir declares `module qs.Ui`, which a path import from a
-// sibling config cannot satisfy. Its field and flow defaults are kept in sync
-// with FluidSurface.qml by hand.
+// sibling config cannot satisfy. Its field defaults are kept in sync with
+// FluidSurface.qml by hand.
 //
 // IPC:
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid film            # finished shader
@@ -30,6 +30,7 @@ import qs.Ui
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid set bands 1.8
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid set flow-strength 1.6
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid set sheen 0.18
+//   qs -p ~/.config/quickshell/fluid-preview ipc call fluid set equalize 0.35
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid set speed 14      # loop seconds
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid flow              # toggle moving pointer
 //   qs -p ~/.config/quickshell/fluid-preview ipc call fluid swatches          # toggle button-size row
@@ -74,34 +75,37 @@ ShellRoot {
     property color paper: "#121319"
     property color accent1: "#788CE8"
     property color accent2: "#9F88C3"
+    property color color1: "#f7768e"
     property color color2: "#9ece6a"
     readonly property color clearAccent1: Qt.rgba(accent1.r, accent1.g, accent1.b, 0)
 
-    // "hover" = clear -> accent1 -> accent2. "selected" = accent1 -> accent2 -> color2.
+    // Hover keeps its three effective colors by repeating accent2 in the final
+    // stop. Selected uses all four weighted stops from production.
     property string palette: "selected"
-    readonly property color stop0: palette === "hover" ? clearAccent1 : color2
-    readonly property color stop1: palette === "hover" ? accent1 : accent1
-    readonly property color stop2: palette === "hover" ? accent2 : accent2
-    // 60/20/20 on hover, 10/45/45 on selected.
+    readonly property color stop0: palette === "hover" ? clearAccent1 : "#ffffff"
+    readonly property color stop1: palette === "hover" ? accent1 : color1
+    readonly property color stop2: palette === "hover" ? accent2 : accent1
+    readonly property color stop3: accent2
+    // Hover: 70/15/15. Selected: 5/2.5/46.25/46.25.
     readonly property var paletteSplits: palette === "hover"
-        ? Qt.vector2d(0.70, 0.85) : Qt.vector2d(0.10, 0.55)
+        ? Qt.vector3d(0.70, 0.85, 1.0) : Qt.vector3d(0.05, 0.075, 0.5375)
 
     property bool swatches: true
     property bool hud: true
 
-    // Fullscreen wants a far higher fieldScale than a button does: scale is
-    // measured in noise cells per *item height*, so a 1440px-tall screen at the
-    // button's 0.75 would show barely one ribbon. The swatch row below keeps
-    // the real control-sized defaults for comparison.
+    // Production renders one surface-sized field and clips button-sized pieces
+    // from it. Keep these scale defaults synchronized with FluidSurface.qml;
+    // the swatch row below must not rescale the shader per control.
     property QtObject knobs: QtObject {
-        property real scale: 13.0
+        property real scale: 64.0
         property real bands: 1.4
         // The warp lattice must stay far coarser than the detail lattice --
         // that ratio is the whole difference between ribbons and static.
-        property real warpScale: 2.4
+        property real warpScale: 10.0
         property real warpFold: 2.5
         property real warpAmount: 3.5
         property real sheen: 0.18
+        property real equalize: 0.35
         property real saturation: 1.55
         property real brightness: 1.35
         property real speed: 42.0
@@ -125,6 +129,7 @@ ShellRoot {
         }
         root.accent1 = accent.length > 0 ? accent : (color4.length > 0 ? color4 : root.accent1);
         root.accent2 = accent2.length > 0 ? accent2 : (color1.length > 0 ? color1 : root.accent2);
+        root.color1 = color1.length > 0 ? color1 : root.color1;
         root.color2 = c2.length > 0 ? c2 : root.accent2;
     }
 
@@ -166,6 +171,7 @@ ShellRoot {
             else if (name === "warpfold") root.knobs.warpFold = value;
             else if (name === "warpamount") root.knobs.warpAmount = value;
             else if (name === "sheen") root.knobs.sheen = value;
+            else if (name === "equalize") root.knobs.equalize = value;
             else if (name === "saturation") root.knobs.saturation = value;
             else if (name === "brightness") root.knobs.brightness = value;
             else if (name === "speed") root.knobs.speed = Math.max(0.1, value);
@@ -194,6 +200,7 @@ ShellRoot {
         property color paletteStop0: root.stop0
         property color paletteStop1: root.stop1
         property color paletteStop2: root.stop2
+        property color paletteStop3: root.stop3
 
         property vector2d uSize: Qt.vector2d(width, height)
         property real uTime: wp.phase
@@ -203,13 +210,15 @@ ShellRoot {
         property real uWarpAmount: root.knobs.warpAmount
         property real uBands: fieldBands
         property real uSheen: root.knobs.sheen
+        property real uEqualize: root.knobs.equalize
         property real uSaturation: root.knobs.saturation
         property real uBrightness: root.knobs.brightness
         property real uStage: stageIndex
         property color uStop0: paletteStop0
         property color uStop1: paletteStop1
         property color uStop2: paletteStop2
-        property vector2d uSplits: root.paletteSplits
+        property color uStop3: paletteStop3
+        property vector3d uSplits: root.paletteSplits
 
         blending: true
         fragmentShader: root.stagesUrl
@@ -318,7 +327,7 @@ ShellRoot {
             }
         }
 
-        // Real control-sized swatches at the field's control-scale defaults.
+        // Real control-sized cutouts from the production-scale field.
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
@@ -366,7 +375,7 @@ ShellRoot {
                             paletteStop1: root.accent1
                             paletteStop2: root.accent2
                             uSplits: modelData.hover
-                                ? Qt.vector2d(0.70, 0.85) : Qt.vector2d(0.10, 0.55)
+                                ? Qt.vector2d(0.70, 0.85) : Qt.vector2d(0.05, 0.525)
                             opacity: 0.2
                         }
                     }
@@ -397,9 +406,10 @@ ShellRoot {
                 + "  scale=" + root.knobs.scale.toFixed(2)
                 + "  bands=" + root.knobs.bands.toFixed(2)
                 + "  sheen=" + root.knobs.sheen.toFixed(2)
+                + "  equalize=" + root.knobs.equalize.toFixed(2)
                 + "  speed=" + root.knobs.speed.toFixed(1) + "s"
                 + "\naccent1=" + root.accent1 + "  accent2=" + root.accent2 + "  color2=" + root.color2
-                + "\nqs -p ~/.config/quickshell/fluid-preview ipc call fluid set <scale|bands|sheen|saturation|brightness|speed> <v>"
+                + "\nqs -p ~/.config/quickshell/fluid-preview ipc call fluid set <scale|bands|sheen|equalize|saturation|brightness|speed> <v>"
                 + "\nqs -p ~/.config/quickshell/fluid-preview ipc call fluid <film|grid|stage N|palette hover|palette selected>"
                 + "\nqs -p ~/.config/quickshell/fluid-preview ipc call fluid <flow|swatches|hud|reload>"
         }

@@ -140,21 +140,21 @@ Panel {
             foreground: root.foreground
             fontFamily: root.fontFamily
             iconComponent: Component {
-              BorderSurface {
+              Button {
+                id: languageBadge
+
                 implicitWidth: Style.space(42)
                 implicitHeight: Style.space(42)
-                radius: root.bar && root.bar.shell ? root.bar.shell.contentCornerRadius : Style.cornerRadius
-                color: Util.alpha(root.accent, 0.14)
-                borderSpec: Border.flat(Util.alpha(root.accent, 0.55), 1)
-
-                Text {
-                  anchors.centerIn: parent
-                  text: root.activeLabel || "—"
-                  color: root.accent
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.title
-                  font.bold: true
-                }
+                text: root.activeLabel || "—"
+                selected: true
+                interactive: false
+                foreground: root.foreground
+                accent: root.accent
+                borderAccent: root.accent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.title
+                horizontalPadding: 0
+                verticalPadding: 0
               }
             }
           }

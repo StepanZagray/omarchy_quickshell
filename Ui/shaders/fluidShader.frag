@@ -25,7 +25,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 uSize;              // surface size in pixels
     float uTime;             // 0..1, one seamless loop
     float uScale;            // detail cells across the surface height
-    float uWarpScale;        // warp frequency as a fraction of uScale
+    float uWarpScale;        // absolute warp cells across the surface height
     float uWarpFold;         // warp-field self-displacement, warp cells
     float uWarpAmount;       // final displacement, detail cells
     float uBands;            // palette repeats across the field
@@ -34,7 +34,7 @@ layout(std140, binding = 0) uniform buf {
     float uSaturation;       // 1 = unchanged, >1 more colourful
     float uBrightness;       // 1 = unchanged
     vec2 uHoverSplits;       // cumulative band boundaries, hover
-    vec2 uSelectedSplits;    // cumulative band boundaries, selected
+    vec3 uSelectedSplits;    // cumulative band boundaries, selected
     float uHoverStrength;
     float uSelectedStrength;
     vec4 uHoverStop0;
@@ -43,6 +43,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 uSelectedStop0;
     vec4 uSelectedStop1;
     vec4 uSelectedStop2;
+    vec4 uSelectedStop3;
 };
 
 layout(binding = 1) uniform sampler2D uMask;
@@ -111,6 +112,23 @@ vec4 ramp(float t, vec4 stop0, vec4 stop1, vec4 stop2, vec2 splits) {
     return mix(color, stop2, smoothstep(splits.y - soft, splits.y + soft, t));
 }
 
+// Four-stop selected ramp. Transition widths shrink around narrow bands, so
+// their integrated proportions remain faithful instead of a fixed-width blend
+// overwhelming the 5% foreground and color2 seams.
+vec4 ramp4(float t, vec4 stop0, vec4 stop1, vec4 stop2, vec4 stop3,
+           vec3 splits) {
+    t = clamp(t, 0.0, 1.0);
+    float soft0 = min(0.10, 0.5 * min(splits.x, splits.y - splits.x));
+    float soft1 = min(0.10, 0.5 * min(splits.y - splits.x, splits.z - splits.y));
+    float soft2 = min(0.10, 0.5 * min(splits.z - splits.y, 1.0 - splits.z));
+    vec4 color = mix(stop0, stop1,
+                     smoothstep(splits.x - soft0, splits.x + soft0, t));
+    color = mix(color, stop2,
+                smoothstep(splits.y - soft1, splits.y + soft1, t));
+    return mix(color, stop3,
+               smoothstep(splits.z - soft2, splits.z + soft2, t));
+}
+
 
 // Lift saturation and brightness after the ramp. Colours arrive premultiplied,
 // so they are divided out first: scaling premultiplied rgb alone would change
@@ -133,18 +151,36 @@ vec4 finishPalette(float ribbon, float strength, float coverage,
     return color * clamp(strength * coverage, 0.0, 1.0);
 }
 
+vec4 finishPalette4(float ribbon, float strength, float coverage,
+                    vec4 stop0, vec4 stop1, vec4 stop2, vec4 stop3,
+                    vec3 splits) {
+    vec4 color = ramp4(ribbon, stop0, stop1, stop2, stop3, splits);
+    color.rgb = grade(color.rgb, color.a, uSaturation, uBrightness);
+    float crest = pow(smoothstep(0.55, 1.0, ribbon), 8.0);
+    color.rgb += vec3(uSheen * crest * color.a);
+    return color * clamp(strength * coverage, 0.0, 1.0);
+}
+
 void main() {
     vec2 uv = qt_TexCoord0;
+    vec2 size = max(uSize, vec2(1.0));
     vec4 mask = texture(uMask, uv);
     float hoverCoverage = mask.r;
     float selectedCoverage = mask.g;
+
+    // Texture filtering can expose an edge-aligned mask texel on the physical
+    // output perimeter. Fade only the outermost pixel; button borders compose
+    // above this surface and already cover that inset.
+    vec2 edgePixels = min(uv, vec2(1.0) - uv) * size;
+    float outputEdgeCoverage = smoothstep(1.0, 2.5, min(edgePixels.x, edgePixels.y));
+    hoverCoverage *= outputEdgeCoverage;
+    selectedCoverage *= outputEdgeCoverage;
     if (max(hoverCoverage, selectedCoverage) < 0.001) {
         discard;
         return;
     }
 
     const float TAU = 6.28318530718;
-    vec2 size = max(uSize, vec2(1.0));
     float aspect = size.x / size.y;
 
     // Displace in pixels, then convert to field units, so the swimmer's radius
@@ -186,9 +222,10 @@ void main() {
     vec4 hover = finishPalette(ribbon, uHoverStrength, hoverCoverage,
                                uHoverStop0, uHoverStop1, uHoverStop2,
                                uHoverSplits);
-    vec4 selected = finishPalette(ribbon, uSelectedStrength, selectedCoverage,
-                                  uSelectedStop0, uSelectedStop1,
-                                  uSelectedStop2, uSelectedSplits);
+    vec4 selected = finishPalette4(ribbon, uSelectedStrength, selectedCoverage,
+                                   uSelectedStop0, uSelectedStop1,
+                                   uSelectedStop2, uSelectedStop3,
+                                   uSelectedSplits);
 
     // Source-over keeps state cross-fades and overlapping cutouts well behaved
     // without ever exposing the mask channels themselves.

@@ -1,9 +1,9 @@
 // Canonical panel button. Persistent selection and active state use the accent
-// wash; hover, keyboard cursor, and focus use accent content and outline only.
+// wash; hover, keyboard cursor, and focus use the accent outline. Lit states
+// brighten the configured foreground while remaining theme-relative.
 // This keeps the current value stronger than the user's temporary target.
 
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import qs.Commons
 
@@ -21,11 +21,14 @@ BorderSurface {
     property bool active: false
     property bool hasCursor: false
     property bool focusable: false
+    // Presentation-only uses can reuse the exact Button chrome without
+    // exposing a pointer target or emitting input signals.
+    property bool interactive: true
     property bool bordered: true
     // Colors. Defaults track the theme; per-instance overrides are honored.
     property color foreground: Color.foreground
     property color background: Style.normalFillFor(root.foreground, root.accent)
-    // Content accent: icon and label when the button is lit.
+    // Accent for state fills; lit button content brightens the foreground.
     property color accent: Color.accent1
     // Outline accent, deliberately separate. One shared `accent` drove content,
     // border and fill together, so tinting the text also tinted the outline.
@@ -52,11 +55,10 @@ BorderSurface {
     readonly property bool targeted: hot || _showFocusRing
     readonly property bool filled: selected || active
     readonly property bool lit: filled || targeted
-    readonly property int animationDuration: shell && shell.chromeTheme
-        ? shell.chromeTheme.animationDuration : Style.animationDuration
-    readonly property color _litFill: Util.alpha(root.accent, 0.20)
-    readonly property color _contentColor: root.lit ? root.accent : root.foreground
-    readonly property var _tooltipBorderSpec: Border.localOrSurfaceSpec("tooltip", "border", root.tooltipBorder, Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
+    readonly property int animationDuration: shell && shell.chromeTheme ? shell.chromeTheme.animationDuration : Style.animationDuration
+    readonly property color _litFill: Util.alpha(root.accent, 0.2)
+    readonly property color _hoverFill: Style.hoverFillFor(root.foreground, root.accent)
+    readonly property color _contentColor: root.lit ? Qt.lighter(root.foreground, 1.2) : root.foreground
     property color _borderColor: root.lit ? root.borderAccent : root.separator
     property real _borderWidth: root.lit ? 2 : 1
     readonly property real _reservedBorderTop: bordered ? 2 : 0
@@ -65,13 +67,17 @@ BorderSurface {
     readonly property real _reservedBorderLeft: bordered ? 2 : 0
     readonly property real _reservedContentLeftInset: _reservedBorderLeft + leftPadding
     // Fluid-field seam. The button paints no shader of its own; it publishes a
-    // screen-space rect and the one FluidSurface cuts that shape out of the
-    // shared field. Coverages are animated here so the cross-fade lives with
-    // the state that drives it.
+    // screen-space rect and that output's FluidSurface cuts the shape out of
+    // its shared field. Coverages are animated here so the cross-fade lives
+    // with the state that drives it.
     readonly property var _fluidWindow: root.QsWindow.window
     readonly property var _fluidScreen: _fluidWindow ? _fluidWindow.screen : null
-    property real _fluidHover: root.targeted && !root.filled ? 1 : 0
-    property real _fluidSelected: root.filled ? 1 : 0
+    property real _fluidHover: Style.fluidEffectsEnabled && root.targeted && !root.filled ? 1 : 0
+    property real _fluidSelected: Style.fluidEffectsEnabled && root.filled ? 1 : 0
+
+    signal clicked()
+    signal rightClicked()
+    signal hovered(bool isHovered)
 
     // Window-local origin of this button, expressed on its monitor. Quickshell
     // layer surfaces have no x/y property, but their placement is fully
@@ -98,8 +104,8 @@ BorderSurface {
         return Qt.point(originX, originY);
     }
 
-    // Called by FluidSurface while repainting its cutout mask. Returning
-    // null means "not on that monitor, or nothing to draw".
+    // Called by an output's FluidSurface while repainting its cutout mask.
+    // Returning null means "not on that monitor, or nothing to draw".
     function fluidMaskSnapshot(screenName) {
         if (!root.visible || root.width <= 0 || root.height <= 0)
             return null;
@@ -131,6 +137,7 @@ BorderSurface {
             "height": Math.max(0, root.height - inset * 2),
             "radius": Math.max(0, root.radius - inset),
             "power": root.cornerPower,
+            "hot": root.hot ? 1 : 0,
             "hover": root._fluidHover,
             "selected": root._fluidSelected,
             "clipX": origin.x,
@@ -145,47 +152,30 @@ BorderSurface {
     // Any of these changes the shape or the colour of this button's cutout.
     on_FluidHoverChanged: FluidField.buttonChanged()
     on_FluidSelectedChanged: FluidField.buttonChanged()
+    on_FluidScreenChanged: FluidField.buttonChanged()
+    onHotChanged: FluidField.buttonChanged()
     onVisibleChanged: FluidField.buttonChanged()
     onWidthChanged: FluidField.buttonChanged()
     onHeightChanged: FluidField.buttonChanged()
-
-    Behavior on _fluidHover {
-        NumberAnimation {
-            duration: root.animationDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    Behavior on _fluidSelected {
-        NumberAnimation {
-            duration: root.animationDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    signal clicked()
-    signal rightClicked()
-    signal hovered(bool isHovered)
-
     leftPadding: horizontalPadding
     rightPadding: horizontalPadding
     topPadding: verticalPadding
     bottomPadding: verticalPadding
-    activeFocusOnTab: focusable
+    activeFocusOnTab: focusable && interactive
     Keys.onReturnPressed: {
-        if (focusable) {
+        if (focusable && interactive)
             root.clicked();
-        }
+
     }
     Keys.onEnterPressed: {
-        if (focusable) {
+        if (focusable && interactive)
             root.clicked();
-        }
+
     }
     Keys.onSpacePressed: {
-        if (focusable) {
+        if (focusable && interactive)
             root.clicked();
-        }
+
     }
     // Reserve the largest border any visual state can paint. Otherwise a
     // borderless idle button grows by a pixel per side on hover/focus and
@@ -194,32 +184,16 @@ BorderSurface {
     implicitHeight: row.implicitHeight + verticalPadding * 2 + _reservedBorderTop + _reservedBorderBottom
     opacity: enabled ? 1 : 0.4
     radius: shell ? shell.contentCornerRadius : Style.cornerRadius
-    color: root.filled ? root._litFill : (root.targeted ? "transparent" : root.background)
+    color: root.filled ? root._litFill : (root.targeted ? (Style.fluidEffectsEnabled ? "transparent" : root._hoverFill) : root.background)
     borderSpec: bordered ? Border.flat(root._borderColor, root._borderWidth) : Border.none()
 
-    ToolTip {
+    PanelToolTip {
         visible: root.tooltipText !== "" && mouseArea.containsMouse
         text: root.tooltipText
-        delay: 400
-        padding: 0
-
-        background: BorderSurface {
-            color: root.tooltipBackground
-            borderSpec: root._tooltipBorderSpec
-            radius: 0
-        }
-
-        contentItem: Text {
-            text: root.tooltipText
-            color: root.tooltipForeground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-            leftPadding: Border.left(root._tooltipBorderSpec) + Style.spacing.controlPaddingX
-            rightPadding: Border.right(root._tooltipBorderSpec) + Style.spacing.controlPaddingX
-            topPadding: Border.top(root._tooltipBorderSpec) + Style.spacing.controlPaddingY
-            bottomPadding: Border.bottom(root._tooltipBorderSpec) + Style.spacing.controlPaddingY
-        }
-
+        panelBackground: root.tooltipBackground
+        panelForeground: root.tooltipForeground
+        panelBorder: root.tooltipBorder
+        fontFamily: root.fontFamily
     }
 
     Row {
@@ -269,8 +243,8 @@ BorderSurface {
 
         anchors.fill: parent
         hoverEnabled: true
-        enabled: root.enabled
-        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        enabled: root.enabled && root.interactive
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onContainsMouseChanged: root.hovered(containsMouse && root.enabled)
         onClicked: function(mouse) {
@@ -284,6 +258,22 @@ BorderSurface {
         }
     }
 
+    Behavior on _fluidHover {
+        NumberAnimation {
+            duration: root.animationDuration
+            easing.type: Easing.OutCubic
+        }
+
+    }
+
+    Behavior on _fluidSelected {
+        NumberAnimation {
+            duration: root.animationDuration
+            easing.type: Easing.OutCubic
+        }
+
+    }
+
     Behavior on color {
         ColorAnimation {
             duration: root.animationDuration
@@ -295,6 +285,7 @@ BorderSurface {
         ColorAnimation {
             duration: root.animationDuration
         }
+
     }
 
     Behavior on _borderWidth {
@@ -302,6 +293,7 @@ BorderSurface {
             duration: root.animationDuration
             easing.type: Easing.InOutCubic
         }
+
     }
 
 }

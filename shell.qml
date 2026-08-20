@@ -299,11 +299,9 @@ ShellRoot {
     }
   }
 
-  // Exactly one fluid renderer for the whole shell, regardless of how many
-  // outputs are connected. It follows Hyprland's focused monitor and cuts
-  // every lit Button out of a single continuous field, so the pattern is
-  // shared across the bar, panels, and popups instead of restarting per
-  // control. Deliberately not inside Variants.
+  // FluidSurface owns one fixed-screen renderer per output. Every lit Button
+  // on that output is cut from the same continuous field, while the fixed
+  // screen assignment avoids Quickshell's live PanelWindow remap crash.
   FluidSurface {
     suppressed: shell.screensaverActive
   }

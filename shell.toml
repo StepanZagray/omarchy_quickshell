@@ -46,6 +46,10 @@ base-size = 12
 [controls]
 # These all resolve role names correctly. Flat ink washes, no heavy borders on
 # rest state, 0.08 ink hover fill, seal-tinted selected row.
+# Set this to false to restore solid hover/selected fills and unload the
+# shared per-monitor shader surfaces.
+fluid-effects = true
+
 normal-color        = "foreground"
 normal-fill-alpha   = 0.03
 normal-border       = "foreground"

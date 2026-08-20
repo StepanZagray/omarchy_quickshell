@@ -24,25 +24,16 @@ ToolTip {
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.bodySmall
 
-  readonly property var panelBorderSpec: Border.localOrSurfaceSpec("tooltip", "border", panelBorder, Color.tooltip.border, Style.normalBorderWidth)
-
   delay: 400
   padding: 0
+  background: null
 
-  background: BorderSurface {
-    color: root.panelBackground
-    borderSpec: root.panelBorderSpec
-    radius: Style.frameCornerRadius
-  }
-
-  contentItem: Text {
+  contentItem: TooltipBubble {
     text: root.text
-    color: root.panelForeground
-    font.family: root.fontFamily
-    font.pixelSize: root.fontSize
-    leftPadding: Border.left(root.panelBorderSpec) + Style.spacing.controlPaddingX
-    rightPadding: Border.right(root.panelBorderSpec) + Style.spacing.controlPaddingX
-    topPadding: Border.top(root.panelBorderSpec) + Style.spacing.controlPaddingY
-    bottomPadding: Border.bottom(root.panelBorderSpec) + Style.spacing.controlPaddingY
+    foreground: root.panelForeground
+    background: root.panelBackground
+    borderColor: root.panelBorder
+    fontFamily: root.fontFamily
+    fontSize: root.fontSize
   }
 }

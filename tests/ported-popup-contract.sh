@@ -115,15 +115,15 @@ require plugins/services/media/BarWidget.qml 'Qt\.Key_Right' media-keys
 require plugins/services/media/BarWidget.qml 'runAction\("next"\)' media-keys
 
 # Button owns the canonical action treatment across panels: persistent
-# selection is filled while hover/cursor emphasis is outline-only.
-require Ui/Button.qml 'property color accent: Color\.accent2' buttons
+# selection is filled while hover/cursor uses fluid or its solid fallback.
+require Ui/Button.qml 'property color accent: Color\.accent1' buttons
 require Ui/Button.qml 'readonly property bool targeted: hot \|\| _showFocusRing' buttons
 require Ui/Button.qml 'readonly property bool filled: selected \|\| active' buttons
 require Ui/Button.qml 'readonly property bool lit: filled \|\| targeted' buttons
 require Ui/Button.qml 'Style\.normalFillFor\(root\.foreground, root\.accent\)' buttons
-require Ui/Button.qml 'Util\.alpha\(root\.accent, 0\.20\)' buttons
-require Ui/Button.qml 'color: root\.filled \? root\._litFill : \(root\.targeted \? "transparent" : root\.background\)' buttons
-require Ui/Button.qml '_contentColor: root\.lit \? root\.accent : root\.foreground' buttons
+require Ui/Button.qml 'Util\.alpha\(root\.accent, 0\.2\)' buttons
+require Ui/Button.qml 'Style\.fluidEffectsEnabled \? "transparent" : root\._hoverFill' buttons
+require Ui/Button.qml '_contentColor: root\.lit \? Qt\.lighter\(root\.foreground, 1\.2\) : root\.foreground' buttons
 require Ui/Button.qml 'Border\.flat\(root\._borderColor, root\._borderWidth\)' buttons
 require Ui/Button.qml 'font\.letterSpacing: root\.letterSpacing' buttons
 require Ui/PanelActionButton.qml '^Button \{' buttons

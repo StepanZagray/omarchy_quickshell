@@ -2,9 +2,9 @@ pragma Singleton
 
 import QtQuick
 
-// Registry seam between controls and the one shell-wide fluid renderer.
-// Buttons publish themselves, not rendering details: the renderer asks each
-// live button for a screen-space snapshot only when its mask needs repainting.
+// Registry seam between controls and the shell-wide set of per-output fluid
+// renderers. Buttons publish themselves, not rendering details: each renderer
+// asks for the snapshots belonging to its fixed output when repainting.
 QtObject {
     id: root
 

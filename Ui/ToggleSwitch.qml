@@ -75,6 +75,15 @@ Item {
         color: root.checked ? Style.selectedFillFor(root.foreground, root.accent) : Style.normalFillFor(root.foreground, root.accent)
         borderSpec: Border.controlSpec(root.checked ? "selected" : "normal", root.foreground, root.accent)
 
+        FluidMaskPublisher {
+            target: track
+            selectedCoverage: root.checked ? 1 : 0
+            borderInset: track.borderLeft
+            radius: track.radius
+            power: track.cornerPower
+            animationDuration: Math.round(Style.animationDuration * 0.4)
+        }
+
         SquircleSurface {
             width: root.knobSize
             height: root.knobSize
