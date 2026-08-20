@@ -1,5 +1,7 @@
 module qs.Ui
 
+singleton FluidField 1.0 FluidField.qml
+FluidSurface 1.0 FluidSurface.qml
 BarIndicator 1.0 BarIndicator.qml
 BarIconButton 1.0 BarIconButton.qml
 BarWidget 1.0 BarWidget.qml

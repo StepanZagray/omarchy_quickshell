@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 
 import qs.Commons
+import qs.Ui
 
 import "plugins/bar"
 import "services"
@@ -296,6 +297,15 @@ ShellRoot {
       screen: modelData
       shellScreenName: modelData.name
     }
+  }
+
+  // Exactly one fluid renderer for the whole shell, regardless of how many
+  // outputs are connected. It follows Hyprland's focused monitor and cuts
+  // every lit Button out of a single continuous field, so the pattern is
+  // shared across the bar, panels, and popups instead of restarting per
+  // control. Deliberately not inside Variants.
+  FluidSurface {
+    suppressed: shell.screensaverActive
   }
 
   Loader {

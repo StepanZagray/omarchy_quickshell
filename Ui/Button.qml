@@ -4,6 +4,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import qs.Commons
 
 // Emits `hovered(bool)` so panels with their own keyboard cursor model
@@ -24,7 +25,11 @@ BorderSurface {
     // Colors. Defaults track the theme; per-instance overrides are honored.
     property color foreground: Color.foreground
     property color background: Style.normalFillFor(root.foreground, root.accent)
-    property color accent: Color.accent2
+    // Content accent: icon and label when the button is lit.
+    property color accent: Color.accent1
+    // Outline accent, deliberately separate. One shared `accent` drove content,
+    // border and fill together, so tinting the text also tinted the outline.
+    property color borderAccent: Color.accent2
     property color separator: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.18)
     // Sizing.
     property string fontFamily: Style.font.family
@@ -52,13 +57,111 @@ BorderSurface {
     readonly property color _litFill: Util.alpha(root.accent, 0.20)
     readonly property color _contentColor: root.lit ? root.accent : root.foreground
     readonly property var _tooltipBorderSpec: Border.localOrSurfaceSpec("tooltip", "border", root.tooltipBorder, Color.tooltip.border, Math.max(1, Style.normalBorderWidth))
-    property color _borderColor: root.lit ? root.accent : root.separator
+    property color _borderColor: root.lit ? root.borderAccent : root.separator
     property real _borderWidth: root.lit ? 2 : 1
     readonly property real _reservedBorderTop: bordered ? 2 : 0
     readonly property real _reservedBorderRight: bordered ? 2 : 0
     readonly property real _reservedBorderBottom: bordered ? 2 : 0
     readonly property real _reservedBorderLeft: bordered ? 2 : 0
     readonly property real _reservedContentLeftInset: _reservedBorderLeft + leftPadding
+    // Fluid-field seam. The button paints no shader of its own; it publishes a
+    // screen-space rect and the one FluidSurface cuts that shape out of the
+    // shared field. Coverages are animated here so the cross-fade lives with
+    // the state that drives it.
+    readonly property var _fluidWindow: root.QsWindow.window
+    readonly property var _fluidScreen: _fluidWindow ? _fluidWindow.screen : null
+    property real _fluidHover: root.targeted && !root.filled ? 1 : 0
+    property real _fluidSelected: root.filled ? 1 : 0
+
+    // Window-local origin of this button, expressed on its monitor. Quickshell
+    // layer surfaces have no x/y property, but their placement is fully
+    // determined by which edges they anchor to plus their margins, so the
+    // origin is derivable. Non-anchored windows (popups) fall back to the
+    // window's own reported position.
+    function _fluidWindowOrigin(window) {
+        var win = window || root._fluidWindow;
+        var screen = win ? win.screen : null;
+        if (!win || !screen)
+            return null;
+
+        var anchors = win.anchors;
+        if (!anchors)
+            return Qt.point(Number(win.x) || 0, Number(win.y) || 0);
+
+        var margins = win.margins;
+        var left = margins ? Number(margins.left) || 0 : 0;
+        var right = margins ? Number(margins.right) || 0 : 0;
+        var top = margins ? Number(margins.top) || 0 : 0;
+        var bottom = margins ? Number(margins.bottom) || 0 : 0;
+        var originX = anchors.left ? left : screen.width - win.width - right;
+        var originY = anchors.top ? top : screen.height - win.height - bottom;
+        return Qt.point(originX, originY);
+    }
+
+    // Called by FluidSurface while repainting its cutout mask. Returning
+    // null means "not on that monitor, or nothing to draw".
+    function fluidMaskSnapshot(screenName) {
+        if (!root.visible || root.width <= 0 || root.height <= 0)
+            return null;
+
+        var coverage = Math.max(root._fluidHover, root._fluidSelected);
+        if (coverage <= 0.001)
+            return null;
+
+        var screen = root._fluidScreen;
+        if (!screen || String(screen.name || "") !== String(screenName || ""))
+            return null;
+
+        var origin = root._fluidWindowOrigin(root._fluidWindow);
+        if (!origin)
+            return null;
+
+        var local = root.mapToItem(null, 0, 0);
+        if (!local)
+            return null;
+
+        var inset = root.bordered ? root._borderWidth : 0;
+        // Clip to the containing window so a button scrolled out of a panel
+        // does not leak its cutout across the rest of the screen.
+        var win = root._fluidWindow;
+        return {
+            "x": origin.x + local.x + inset,
+            "y": origin.y + local.y + inset,
+            "width": Math.max(0, root.width - inset * 2),
+            "height": Math.max(0, root.height - inset * 2),
+            "radius": Math.max(0, root.radius - inset),
+            "power": root.cornerPower,
+            "hover": root._fluidHover,
+            "selected": root._fluidSelected,
+            "clipX": origin.x,
+            "clipY": origin.y,
+            "clipWidth": win ? win.width : screen.width,
+            "clipHeight": win ? win.height : screen.height
+        };
+    }
+
+    Component.onCompleted: FluidField.registerButton(root)
+    Component.onDestruction: FluidField.unregisterButton(root)
+    // Any of these changes the shape or the colour of this button's cutout.
+    on_FluidHoverChanged: FluidField.buttonChanged()
+    on_FluidSelectedChanged: FluidField.buttonChanged()
+    onVisibleChanged: FluidField.buttonChanged()
+    onWidthChanged: FluidField.buttonChanged()
+    onHeightChanged: FluidField.buttonChanged()
+
+    Behavior on _fluidHover {
+        NumberAnimation {
+            duration: root.animationDuration
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    Behavior on _fluidSelected {
+        NumberAnimation {
+            duration: root.animationDuration
+            easing.type: Easing.OutCubic
+        }
+    }
 
     signal clicked()
     signal rightClicked()

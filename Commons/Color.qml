@@ -21,6 +21,10 @@ QtObject {
   property color accent: "#cacccc"
   readonly property color accent1: accent
   property color accent2: "#a55555"
+  // Third fluid-field stop for the selected state. Themes that define color2 get
+  // it; the rest fall back to accent2 so the ramp degrades to two colours
+  // rather than to an undefined value.
+  property color color2: accent2
   property color urgent: "#a55555"
   property color muted: "#707880"
   // The previous custom shell treated color7 as a separate, brighter muted
@@ -60,6 +64,7 @@ QtObject {
     if (role === "foreground" || role === "text") return root.foreground
     if (role === "accent" || role === "accent1") return root.accent1
     if (role === "accent2") return root.accent2
+    if (role === "color2") return root.color2
     if (role === "urgent") return root.urgent
     if (role === "muted") return root.muted
     if (role === "background") return root.background
@@ -147,6 +152,7 @@ QtObject {
     var loadedBackground = false
     var color0Value = ""
     var color1Value = ""
+    var color2Value = ""
     var color4Value = ""
     var color7Value = ""
     var color8Value = ""
@@ -162,6 +168,7 @@ QtObject {
       else if (match[1] === "accent2") { accent2 = match[2]; foundAccent2 = true }
       else if (match[1] === "muted") { muted = match[2]; foundMuted = true }
       else if (match[1] === "color0") color0Value = match[2]
+      else if (match[1] === "color2") color2Value = match[2]
       else if (match[1] === "color4") color4Value = match[2]
       else if (match[1] === "color7") color7Value = match[2]
       else if (match[1] === "color8") color8Value = match[2]
@@ -174,6 +181,7 @@ QtObject {
     else inkDeep = foreground
     if (!foundAccent && color4Value.length > 0) accent = color4Value
     if (!foundAccent2) accent2 = color1Value.length > 0 ? color1Value : urgent
+    color2 = color2Value.length > 0 ? color2Value : accent2
     if (!foundMuted) muted = color8Value.length > 0 ? color8Value : foreground
   }
 
