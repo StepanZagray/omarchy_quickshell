@@ -147,7 +147,9 @@ BarWidget {
     labelVisible: !root.vertical
     hasVisualContent: root.vertical ? root.verticalLines.length > 0 : text !== ""
     fixedHeight: root.vertical ? root.verticalLines.length * Style.bar.iconSlot : -1
-    horizontalMargin: 8.75
+    leftMargin: 8
+    rightMargin: 7
+    labelOffsetY: root.vertical ? 0 : Style.space(1)
     verticalPadding: 8.75
 
     onPressed: function(b) {

@@ -20,5 +20,7 @@ require_line Ui/WidgetButton.qml 'label.implicitWidth + scaledLeftMargin + scale
 require_line Ui/WidgetButton.qml 'anchors.horizontalCenterOffset: (root.scaledLeftMargin - root.scaledRightMargin) / 2'
 require_line plugins/bar/widgets/KeyboardLayout.qml 'leftMargin: 8'
 require_line plugins/bar/widgets/KeyboardLayout.qml 'rightMargin: 7'
+require_line plugins/panels/clock/BarWidget.qml 'leftMargin: 8'
+require_line plugins/panels/clock/BarWidget.qml 'rightMargin: 7'
 
-echo "PASS keyboard toolbar label has scaled 8px left and 7px right spacing"
+echo "PASS clock and keyboard toolbar labels share scaled 8px left and 7px right spacing"

@@ -36,8 +36,9 @@ Item {
     property var registeredBar: null
     property real hitSlop: 0
     property real contentHorizontalPadding: 0
-    property real contentTopPadding: Style.space(2)
-    property real contentBottomPadding: Style.space(4)
+    property real contentTopPadding: Style.space(3)
+    property real contentBottomPadding: Style.space(3)
+    property real labelOffsetY: 0
     readonly property bool vertical: bar ? bar.vertical : false
     readonly property int barSize: bar ? bar.barSize : Style.bar.sizeHorizontal
     readonly property real scaledHorizontalMargin: Style.spaceReal(horizontalMargin)
@@ -149,6 +150,7 @@ Item {
         visible: root.labelVisible
         anchors.centerIn: root.contentItem
         anchors.horizontalCenterOffset: (root.scaledLeftMargin - root.scaledRightMargin) / 2
+        anchors.verticalCenterOffset: root.labelOffsetY
         text: root.text
         color: root.active && root.useActiveColor ? root.activeColor : root.foreground
         fontFamily: root.fontFamily

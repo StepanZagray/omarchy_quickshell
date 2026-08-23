@@ -1,9 +1,20 @@
 import QtQuick
 import QtTest
+import "../fx"
 import "../fx/PopupMorph.js" as PopupMorph
 
 TestCase {
     name: "PopupMorph"
+
+    PopupMorphTransition {
+        id: transition
+
+        duration: 10000
+    }
+
+    function cleanup() {
+        transition.stopAtTarget(Qt.rect(4, 40, 240, 180));
+    }
 
     function geometry(rect, left, right, bottom, screen) {
         return {
@@ -25,6 +36,20 @@ TestCase {
         verify(!PopupMorph.sharesSpace(
             geometry(Qt.rect(4, 40, 240, 180), true, false, false),
             geometry(Qt.rect(1276, 40, 240, 180), false, true, false)));
+    }
+
+    function test_usable_bottom_right_resize_still_remorphs_locally() {
+        const previous = Qt.rect(1074, 652, 200, 60);
+        const target = Qt.rect(1014, 652, 260, 60);
+
+        transition.stopAtTarget(previous);
+        transition.retarget(previous, target);
+
+        verify(transition.active);
+        compare(transition.fromRect, previous);
+        compare(transition.toRect, target);
+        verify(transition.effectRect.x >= 1000);
+        verify(transition.effectRect.width < 100);
     }
 
     function test_separate_top_pockets_stay_independent() {
@@ -53,6 +78,16 @@ TestCase {
         compare(clamped.y, 212);
         compare(clamped.width, 248);
         compare(clamped.height, 136);
+    }
+
+    function test_effect_bounds_do_not_union_zero_geometry_with_target() {
+        const target = Qt.rect(1320, 820, 260, 60);
+        const effect = PopupMorph.effectRect(Qt.rect(4, 40, 0, 0), target);
+
+        compare(effect.x, target.x);
+        compare(effect.y, target.y);
+        compare(effect.width, target.width);
+        compare(effect.height, target.height);
     }
 
     function test_width_and_height_delta_bounds_union() {
@@ -101,5 +136,42 @@ TestCase {
                                                   Qt.rect(60, 40, 240, 160),
                                                   0.25),
                 0.75);
+    }
+
+    function test_remorph_requires_finite_positive_geometry() {
+        verify(PopupMorph.isUsableRect(Qt.rect(1014, 654, 260, 60)));
+        verify(!PopupMorph.isUsableRect(Qt.rect(4, 40, 0, 60)));
+        verify(!PopupMorph.isUsableRect({
+            "x": NaN, "y": 40, "width": 260, "height": 60
+        }));
+        verify(!PopupMorph.isUsableRect({
+            "x": 1014, "y": 654, "width": Infinity, "height": 60
+        }));
+    }
+
+    function test_zero_sized_previous_geometry_snaps_to_bottom_right_target() {
+        const previous = Qt.rect(4, 40, 0, 0);
+        const target = Qt.rect(1320, 820, 260, 60);
+
+        transition.stopAtTarget(previous);
+        transition.retarget(previous, target);
+
+        verify(!transition.active);
+        compare(transition.phase, 1);
+        compare(transition.fromRect, target);
+        compare(transition.toRect, target);
+    }
+
+    function test_zero_sized_target_stops_stale_remorph() {
+        const previous = Qt.rect(1014, 652, 260, 60);
+        const target = Qt.rect(4, 40, 0, 0);
+
+        transition.stopAtTarget(previous);
+        transition.retarget(previous, target);
+
+        verify(!transition.active);
+        compare(transition.phase, 1);
+        compare(transition.fromRect, target);
+        compare(transition.toRect, target);
     }
 }

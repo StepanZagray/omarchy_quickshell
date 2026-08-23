@@ -744,6 +744,16 @@ Item {
             const targetValue = fb.geometryRect(geo);
             const target = Qt.rect(targetValue.x, targetValue.y,
                                    targetValue.width, targetValue.height);
+            if (!PopupMorph.isUsableRect(target)) {
+                pocket.snapGeometry(geo);
+                return;
+            }
+
+            if (!PopupMorph.isUsableRect(current)) {
+                pocket.snapGeometry(geo);
+                return;
+            }
+
             const sameTopology = attachLeft === geo.attachLeft
                 && attachRight === geo.attachRight
                 && attachBottom === geo.attachBottom

@@ -2,6 +2,25 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value))
 }
 
+function canPublishGeometry(panelWidth, panelHeight, x, y, width, height) {
+  var values = [panelWidth, panelHeight, x, y, width, height].map(Number)
+  if (!values.every(Number.isFinite)) return false
+
+  var pw = values[0]
+  var ph = values[1]
+  var cardX = values[2]
+  var cardY = values[3]
+  var cardWidth = values[4]
+  var cardHeight = values[5]
+  var tolerance = 0.5
+
+  return pw > tolerance && ph > tolerance
+    && cardWidth > tolerance && cardHeight > tolerance
+    && cardX >= -tolerance && cardY >= -tolerance
+    && cardX + cardWidth <= pw + tolerance
+    && cardY + cardHeight <= ph + tolerance
+}
+
 // The widest glyph `iconFor` can return. The progress OSD sizes its icon
 // column to it so the bar keeps its place as the icon changes.
 var widestIcon = ""
@@ -56,6 +75,7 @@ function stateForShow(iconName, rawMessage, rawValue, rawMax, rawProgressText, r
 if (typeof module !== "undefined") {
   module.exports = {
     widestIcon: widestIcon,
+    canPublishGeometry: canPublishGeometry,
     iconFor: iconFor,
     stateForShow: stateForShow
   }

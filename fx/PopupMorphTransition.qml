@@ -38,6 +38,16 @@ Item {
     function retarget(previousRect, nextRect) {
         const previous = copy(previousRect);
         const next = copy(nextRect);
+        if (!PopupMorph.isUsableRect(nextRect)) {
+            stopAtTarget(next);
+            return;
+        }
+
+        if (!PopupMorph.isUsableRect(previousRect)) {
+            stopAtTarget(next);
+            return;
+        }
+
         if (!PopupMorph.changed(previous, next))
             return;
 

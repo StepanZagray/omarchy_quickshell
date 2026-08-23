@@ -17,6 +17,8 @@ require_line Ui/OpticalGlyph.qml 'anchors.verticalCenterOffset: root.verticalCor
 require_line Ui/OpticalGlyph.qml 'font.weight: root.fontWeight'
 require_line Ui/WidgetButton.qml 'OpticalGlyph {'
 require_line Ui/WidgetButton.qml 'centerPaintedVertically: true'
+require_line Ui/WidgetButton.qml 'property real labelOffsetY: 0'
+require_line Ui/WidgetButton.qml 'anchors.verticalCenterOffset: root.labelOffsetY'
 require_line Ui/BarIconButton.qml 'centerPaintedVertically: true'
 require_line Ui/BarIconButton.qml 'anchors.centerIn: root.contentItem'
 require_line Ui/BarIconButton.qml 'property real iconOffsetX: 0'
@@ -26,6 +28,7 @@ require_line Ui/BarIconButton.qml 'anchors.verticalCenterOffset: root.iconOffset
 require_line Ui/BarIconButton.qml 'anchors.fill: parent'
 require_line plugins/menu/BarWidget.qml 'OpticalGlyph {'
 require_line plugins/menu/BarWidget.qml 'centerPaintedVertically: true'
+require_line plugins/panels/clock/BarWidget.qml 'labelOffsetY: root.vertical ? 0 : Style.space(1)'
 require_line plugins/services/media/BarWidget.qml 'OpticalGlyph {'
 require_line plugins/services/media/BarWidget.qml 'centerPaintedVertically: true'
 

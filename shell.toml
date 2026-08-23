@@ -32,9 +32,9 @@
 # (hypr/looknfeel.lua sets layer_rule blur + ignore_alpha 0.4 on omarchy-bar).
 background       = "background"
 background-alpha = 0.7
-# 28px matched the old top rail; Omarchy's default is 26.
+# Match the shared top-frame rail so the bar and frame use one cross-axis.
 scale-with-font  = true
-size-horizontal  = 28
+size-horizontal  = 26
 size-vertical    = 28
 
 [font]

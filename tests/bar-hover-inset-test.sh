@@ -13,8 +13,8 @@ require_line() {
 }
 
 require_line Ui/WidgetButton.qml 'property real contentHorizontalPadding: 0'
-require_line Ui/WidgetButton.qml 'property real contentTopPadding: Style.space(2)'
-require_line Ui/WidgetButton.qml 'property real contentBottomPadding: Style.space(4)'
+require_line Ui/WidgetButton.qml 'property real contentTopPadding: Style.space(3)'
+require_line Ui/WidgetButton.qml 'property real contentBottomPadding: Style.space(3)'
 require_line Ui/WidgetButton.qml 'readonly property alias contentItem: buttonSurface'
 require_line Ui/WidgetButton.qml 'anchors.leftMargin: root.contentHorizontalPadding'
 require_line Ui/WidgetButton.qml 'anchors.topMargin: root.contentTopPadding'
@@ -30,4 +30,4 @@ require_line plugins/services/media/BarWidget.qml 'anchors.bottomMargin: Style.s
 require_line plugins/services/media/BarWidget.qml 'anchors.centerIn: indicatorSurface'
 require_line plugins/services/media/BarWidget.qml 'id: indicatorMouse'
 
-echo "PASS toolbar squirects contain centered content with asymmetric padding"
+echo "PASS toolbar squirects and painted content share one vertical center"

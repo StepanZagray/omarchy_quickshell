@@ -17,6 +17,18 @@ function copyRect(rect) {
     };
 }
 
+function isUsableRect(rect) {
+    if (!rect)
+        return false;
+
+    const x = Number(rect.x);
+    const y = Number(rect.y);
+    const width = Number(rect.width);
+    const height = Number(rect.height);
+    return isFinite(x) && isFinite(y) && isFinite(width) && isFinite(height)
+        && width > 0.5 && height > 0.5;
+}
+
 function fromEdges(left, top, right, bottom) {
     return {
         "x": left,
@@ -142,6 +154,9 @@ function includeRect(bounds, rect) {
 function effectRect(fromRect, toRect, inset, outset) {
     const a = copyRect(fromRect);
     const b = copyRect(toRect);
+    if (!isUsableRect(fromRect) || !isUsableRect(toRect))
+        return b;
+
     const inner = Math.max(0, inset === undefined ? MORPH_EFFECT_INSET : inset);
     const outer = Math.max(0, outset === undefined ? MORPH_EFFECT_OUTSET : outset);
     const union = unionRect(a, b);

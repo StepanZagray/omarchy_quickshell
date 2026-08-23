@@ -143,6 +143,11 @@ Item {
                     root.shell.chromeState.clear(chromeOwner);
                     return ;
                 }
+                if (!OsdModel.canPublishGeometry(panel.width, panel.height,
+                                                 card.x, card.y,
+                                                 card.width, card.height))
+                    return ;
+
                 root.shell.chromeState.publish(chromeOwner, screen.name, card.x, card.y, card.width, card.height, false, true, true);
             }
 

@@ -48,17 +48,6 @@ PanelWindow {
             implicitHeight: clockOneLine.implicitHeight + 8
             layer.enabled: clockGlitch.active
             layer.smooth: false
-            layer.effect: HoverGlitchEffect {
-                beat: clockGlitch.beat
-                quality: clockGlitch.quality
-                duration: clockGlitch.dur
-                seed: clockGlitch.seed
-                originX: clockGlitch.ox
-                originY: clockGlitch.oy
-                splitStrength: clockGlitch.split
-                accentMix: clockGlitch.accentMix
-                accent: clockGlitch.accent
-            }
 
             Glitch {
                 id: clockGlitch
@@ -71,7 +60,7 @@ PanelWindow {
                 id: clockOneLine
 
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset: 0
+                anchors.verticalCenterOffset: Style.space(4)
                 text: bar.root.powerState.hh + ":" + bar.root.powerState.mm + " " + bar.root.powerState.dd + " " + bar.root.powerState.mon
                 color: clockMouse.containsMouse ? bar.root.seal : bar.root.ink
                 font.family: bar.root.mono
@@ -121,6 +110,18 @@ PanelWindow {
                     else
                         bar.root.openCalendar(bar.shellScreenName);
                 }
+            }
+
+            layer.effect: HoverGlitchEffect {
+                beat: clockGlitch.beat
+                quality: clockGlitch.quality
+                duration: clockGlitch.dur
+                seed: clockGlitch.seed
+                originX: clockGlitch.ox
+                originY: clockGlitch.oy
+                splitStrength: clockGlitch.split
+                accentMix: clockGlitch.accentMix
+                accent: clockGlitch.accent
             }
 
         }
@@ -250,6 +251,7 @@ PanelWindow {
                     const first = bar.root.inputState.layoutCodes[0];
                     if (!first)
                         return bar.root.ink;
+
                     return bar.root.inputState.layoutLabel === first.toUpperCase() ? bar.root.ink : bar.root.seal;
                 }
                 tooltip: bar.root.inputState.layoutTooltip
