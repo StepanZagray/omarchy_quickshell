@@ -59,7 +59,7 @@ BarWidget {
                 fixedWidth: root.vertical ? root.barSize : Style.space(22)
                 bar: root.bar
                 text: String(modelData).padStart(2, "0")
-                fontSize: Style.space(12)
+                fontSize: Style.font.body
                 fontWeight: focused ? Font.Bold : Font.Normal
                 textRenderType: Text.QtRendering
                 active: focused
@@ -74,7 +74,7 @@ BarWidget {
                     root.focusWorkspace(modelData);
                 }
 
-                GlitchUnderline {
+                IndicatorLine {
                     anchors.horizontalCenter: workspaceButton.contentItem.horizontalCenter
                     anchors.bottom: workspaceButton.contentItem.bottom
                     shown: workspaceButton.focused

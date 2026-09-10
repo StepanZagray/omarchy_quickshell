@@ -15,7 +15,7 @@ Item {
   property color selectedBackground: Util.alpha(Color.foreground, 0.08)
   property color selectedText: Color.accent
   property string fontFamily: Style.font.family
-  // The dialog card is a popup shell; inner action controls keep their own
+  // The dialog card is a panel shell; inner action controls keep their own
   // content geometry below.
   property int cornerRadius: Style.frameCornerRadius
 
@@ -57,6 +57,7 @@ Item {
       anchors.centerIn: parent
       color: root.background
       borderSpec: Border.flat(root.selectedText, Style.normalBorderWidth)
+      shadow: true
       padding: Style.space(18)
       radius: root.cornerRadius
 

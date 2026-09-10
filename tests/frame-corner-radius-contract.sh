@@ -13,18 +13,18 @@ require() {
 }
 
 # One radius token owns the desktop aperture, attached pockets, free-standing
-# panels, and smaller popup shells. Content controls intentionally continue to
+# panels, and smaller panel shells. Content controls intentionally continue to
 # use Style.contentCornerRadius / the legacy Style.cornerRadius alias.
 require Commons/Style.qml 'readonly property int frameCornerRadius:'
 require Chrome/FrameBorder.qml 'holeCornerRadius: root\.frameCornerRadius'
 require Chrome/FrameBorder.qml 'pocketCornerRadius: root\.frameCornerRadius'
-require Ui/PopupCard.qml 'radius: root\.chromeShell \? root\.chromeShell\.frameCornerRadius : Style\.frameCornerRadius'
+require Ui/PanelCard.qml 'radius: root\.chromeShell \? root\.chromeShell\.frameCornerRadius : Style\.frameCornerRadius'
 require Ui/KeyboardPanel.qml 'radius: root\.chromeShell \? root\.chromeShell\.frameCornerRadius : Style\.frameCornerRadius'
 require Ui/ConfirmDialog.qml 'property int cornerRadius: Style\.frameCornerRadius'
-require Ui/Dropdown.qml 'radius: Style\.frameCornerRadius'
-require Ui/MultiSelect.qml 'radius: Style\.frameCornerRadius'
-require Ui/SearchableDropdown.qml 'radius: Style\.frameCornerRadius'
-require Ui/TooltipBubble.qml 'radius: Style\.frameCornerRadius'
+require Ui/Dropdown.qml 'radius: Style\.cornerRadius'
+require Ui/MultiSelect.qml 'radius: Style\.cornerRadius'
+require Ui/SearchableDropdown.qml 'radius: Style\.cornerRadius'
+require Ui/TooltipBubble.qml 'radius: Style\.cornerRadius'
 require Ui/PanelToolTip.qml 'contentItem: TooltipBubble'
 require plugins/bar/Bar.qml 'TooltipBubble \{'
 require plugins/menu/Menu.qml 'cornerRadius: root\.frameCornerRadius'
@@ -32,7 +32,7 @@ require plugins/clipboard/Clipboard.qml 'cornerRadius: root\.frameCornerRadius'
 require plugins/panels/tailscale/Panel.qml 'radius: Style\.frameCornerRadius'
 require plugins/polkit/PolkitAgent.qml 'radius: root\.frameCornerRadius'
 require plugins/notifications/Service.qml 'cornerRadius: Style\.frameCornerRadius'
-require plugins/osd/Osd.qml 'Style\.frameCornerRadius'
+require plugins/osd/OsdCard.qml 'Style\.frameCornerRadius'
 require plugins/reminders/ReminderFlow.qml 'cornerRadius: Style\.frameCornerRadius'
 
 if ((failures > 0)); then
@@ -40,4 +40,4 @@ if ((failures > 0)); then
   exit 1
 fi
 
-printf 'PASS frame, panels, and popup shells share frameCornerRadius\n'
+printf 'PASS frame, panels, and panel shells share frameCornerRadius\n'

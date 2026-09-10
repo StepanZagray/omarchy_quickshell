@@ -1,20 +1,21 @@
 // Desktop frame as one filled path (visual only).
 // Attached widget backgrounds are cut into the workspace hole so the frame
 // itself changes form instead of drawing a separate widget shell.
-// Each frame-attached popup owns an independent pocket slot. Geometry snaps
+// Each frame-attached panel owns an independent pocket slot. Geometry snaps
 // to full size immediately; open/close construct the pocket with the same
 // binary section + resolution ladder as Omni, swept along the widget's
 // established direction. The hole boundary walks every open pocket silhouette
 // in a single even-odd fill (no overlay), so the old rectangular hole edge
-// cannot seam through an attached popup.
+// cannot seam through an attached panel.
 
 import "../fx"
-import "../fx/PopupTiming.js" as PopupTiming
-import "../fx/PopupResolution.js" as PopupResolution
-import "../fx/PopupMorph.js" as PopupMorph
+import "../fx/PanelTiming.js" as PanelTiming
+import "../fx/PanelResolution.js" as PanelResolution
+import "../fx/PanelMorph.js" as PanelMorph
 import "../fx/Squircle.js" as Squircle
 import QtQuick
 import QtQuick.Shapes
+import qs.Commons
 
 // Corner curves sample the same superellipse Hyprland uses
 // (decoration:rounding_power = 4 → squircle). Drawn via Canvas so coverage
@@ -44,16 +45,13 @@ Item {
     readonly property color widgetBorderColor: Qt.rgba(0.4, 0.4, 0.5, 0.32)
     readonly property real widgetBorderWidth: 1
     readonly property real widgetBorderFadeLength: 48
-    // Soft outward shadow, drawn entirely by WidgetBorder's one ShaderEffect
-    // (shaders/pocketShadow.frag) — nothing else in the shell draws shadow.
-    // Peak stays BELOW hypr ignore_alpha 0.65 on omarchy-shell-visual, so no
-    // shadow pixel is ever re-blurred into a solid rim.
-    readonly property real widgetShadowWidth: 14
-    readonly property real widgetShadowMaxAlpha: 0.3
-    // Gaussian falloff: slow at contact, strongest after the first few pixels,
-    // then a faint tail to widgetShadowWidth. Higher strength makes the middle
-    // drop stricter; width controls how long the tail remains visible.
-    readonly property real widgetShadowFalloffStrength: 8
+    // Soft outward shadow for an attached pocket, drawn entirely by
+    // WidgetBorder's one ShaderEffect (shaders/pocketShadow.frag). Free-standing
+    // cards cast the same shadow through fx/CardShadow.qml; both read the shared
+    // Style.shadow tokens so the two never drift apart.
+    readonly property real widgetShadowWidth: Style.shadow.depth
+    readonly property real widgetShadowMaxAlpha: Style.shadow.alpha
+    readonly property real widgetShadowFalloffStrength: Style.shadow.falloffStrength
     // Where the shadow starts letting go, as a share of the join — 0 is the
     // join's start, at the panel edge. The fade then runs the same length the
     // outline's rail fade does (widgetBorderFadeLength), so shadow and border
@@ -108,6 +106,11 @@ Item {
         if (pocket.attachLeft)
             return "left";
 
+        // Glued to the bottom rail and to neither side: the vertical mirror of
+        // a top pocket. The OSD's centre notice is the one of these.
+        if (pocket.attachBottom)
+            return "bottom";
+
         return "top";
     }
 
@@ -127,6 +130,26 @@ Item {
         fb.strokeSquircleCorner(ctx, R, B, r, 1, false);
         ctx.lineTo(R, T + joinR);
         fb.strokeSquircleCorner(ctx, R, T, joinR, 3, true);
+    }
+
+    // Free silhouette of a bottom-attached pocket. The clockwise hole walks the
+    // bottom edge right-to-left, so this is strokeTopPocketDetour mirrored in
+    // both axes: enter at the right join, up the right side, across the top,
+    // down the left side, exit at the left join.
+    function strokeBottomPocketDetour(ctx, pocket) {
+        const L = pocket.widgetLeft;
+        const R = pocket.widgetRight;
+        const T = pocket.widgetTop;
+        const B = pocket.fullBottom;
+        const r = pocket.widgetCorner;
+        const joinR = Math.min(r, Math.max(0, (R - L) / 2));
+        fb.strokeSquircleCorner(ctx, R, B, joinR, 2, true);
+        ctx.lineTo(R, T + r);
+        fb.strokeSquircleCorner(ctx, R, T, r, 0, false);
+        ctx.lineTo(L + r, T);
+        fb.strokeSquircleCorner(ctx, L, T, r, 3, false);
+        ctx.lineTo(L, B - joinR);
+        fb.strokeSquircleCorner(ctx, L, B, joinR, 1, true);
     }
 
     // attachLeft: top+left rails glued. Clockwise hole hits the left rail at
@@ -172,9 +195,37 @@ Item {
         fb.strokeSquircleCorner(ctx, L, B, r, 1, true);
     }
 
+    // The bottom edge, walked right-to-left from the path's current point to
+    // the BL corner, with every bottom pocket spliced in. Factored out because
+    // all three branches of traceFrame converge on it. `fromX` is where the
+    // caller left the pen: the bottom-right pocket's left edge when one is
+    // open, otherwise the start of the BR corner.
+    function strokeBottomEdge(ctx, fromX, bottomPockets) {
+        const ix = fb.holeX;
+        const ir = fb.holeR;
+        const y = fb.holeY + fb.holeH;
+        let penX = fromX;
+        // Walking right to left, so the nearest pocket is the rightmost one.
+        const ordered = bottomPockets.slice().sort(function(a, b) {
+            return b.widgetRight - a.widgetRight;
+        });
+        for (let i = 0; i < ordered.length; i++) {
+            const pocket = ordered[i];
+            const joinR = Math.min(pocket.widgetCorner, Math.max(0, (pocket.widgetRight - pocket.widgetLeft) / 2));
+            // Never step back towards the pen: a segment that reversed along
+            // the edge would self-intersect the even-odd fill.
+            const enterX = Math.min(penX, Math.max(ix + ir, pocket.widgetRight + joinR));
+            ctx.lineTo(enterX, y);
+            fb.strokeBottomPocketDetour(ctx, pocket);
+            penX = Math.min(penX, pocket.widgetLeft - joinR);
+        }
+        ctx.lineTo(ix + ir, y);
+        fb.strokeSquircleCorner(ctx, ix, y, ir, 2, true);
+    }
+
     // One even-odd path: outer rect minus a hole whose boundary already walks
     // every open pocket silhouette. No second fill — that was the seam along
-    // the old rectangular hole edge through attached popups.
+    // the old rectangular hole edge through attached panels.
     function traceFrame(ctx) {
         const ix = fb.holeX;
         const iy = fb.holeY;
@@ -196,6 +247,7 @@ Item {
         let rightPocket = null;
         let bottomRightPocket = null;
         const topPockets = [];
+        const bottomPockets = [];
         for (let i = 0; i < pockets.length; i++) {
             const pocket = pockets[i];
             const kind = fb.pocketKind(pocket);
@@ -205,6 +257,8 @@ Item {
                 rightPocket = pocket;
             else if (kind === "bottomRight")
                 bottomRightPocket = pocket;
+            else if (kind === "bottom")
+                bottomPockets.push(pocket);
             else
                 topPockets.push(pocket);
         }
@@ -226,8 +280,7 @@ Item {
                 ctx.lineTo(ix + iw, iy + ih - ir);
                 fb.strokeSquircleCorner(ctx, ix + iw, iy + ih, ir, 1, true);
             }
-            ctx.lineTo(ix + ir, iy + ih);
-            fb.strokeSquircleCorner(ctx, ix, iy + ih, ir, 2, true);
+            fb.strokeBottomEdge(ctx, bottomRightPocket ? bottomRightPocket.widgetLeft : ix + iw - ir, bottomPockets);
             ctx.lineTo(ix, leftPocket.widgetBottom + leftPocket.widgetCorner);
             fb.strokeLeftPocketDetour(ctx, leftPocket);
             ctx.closePath();
@@ -265,8 +318,7 @@ Item {
                 fb.strokeSquircleCorner(ctx, ix + iw, iy + ih, ir, 1, true);
             }
         }
-        ctx.lineTo(ix + ir, iy + ih);
-        fb.strokeSquircleCorner(ctx, ix, iy + ih, ir, 2, true);
+        fb.strokeBottomEdge(ctx, bottomRightPocket ? bottomRightPocket.widgetLeft : ix + iw - ir, bottomPockets);
         ctx.lineTo(ix, iy + ir);
         fb.strokeSquircleCorner(ctx, ix, iy, ir, 3, true);
         ctx.closePath();
@@ -333,7 +385,7 @@ Item {
     }
 
     function geometryRect(geo) {
-        return PopupMorph.fromEdges(geo.fullLeft, geo.fullTop,
+        return PanelMorph.fromEdges(geo.fullLeft, geo.fullTop,
                                     geo.fullRight, geo.fullBottom);
     }
 
@@ -341,7 +393,7 @@ Item {
         if (!slot || slot.reveal <= 0.001)
             return false;
 
-        return PopupMorph.sharesSpace({
+        return PanelMorph.sharesSpace({
             "rect": Qt.rect(slot.widgetLeft, slot.widgetTop,
                             slot.widgetRight - slot.widgetLeft,
                             slot.widgetBottom - slot.widgetTop),
@@ -500,10 +552,10 @@ Item {
             property vector4d uMorphEffectB: pocketB.morphEffectVector
             property real uMorphPhaseA: pocketA.morphPhase
             property real uMorphPhaseB: pocketB.morphPhase
-            property real uMorphRemovalActiveA: PopupMorph.removalEffectActive(pocketA.morphPhase) ? 1 : 0
-            property real uMorphRemovalActiveB: PopupMorph.removalEffectActive(pocketB.morphPhase) ? 1 : 0
-            property real uMorphInset: PopupMorph.effectInset()
-            property real uMorphOutset: PopupMorph.effectOutset()
+            property real uMorphRemovalActiveA: PanelMorph.removalEffectActive(pocketA.morphPhase) ? 1 : 0
+            property real uMorphRemovalActiveB: PanelMorph.removalEffectActive(pocketB.morphPhase) ? 1 : 0
+            property real uMorphInset: PanelMorph.effectInset()
+            property real uMorphOutset: PanelMorph.effectOutset()
             property real uSplitStrength: 0.52
             property real uSplitPixels: 3
             property color uAccent: fb.root.theme.accent
@@ -524,7 +576,7 @@ Item {
         }
 
         // A is last so its chrome and the shader's `if A else if B` overlap
-        // priority agree during interrupted popup handoffs.
+        // priority agree during interrupted panel handoffs.
         PocketHost {
             id: pocketB
 
@@ -540,7 +592,7 @@ Item {
 
     // Border presentation is intentionally outside shaderScene. The outline
     // draws inward from both frame joins; rail gradients grow the opposite way
-    // along the frame from those same popup-side endpoints.
+    // along the frame from those same panel-side endpoints.
     WidgetBorder {
         anchors.fill: parent
         frame: fb
@@ -558,7 +610,7 @@ Item {
     }
 
     // Independent morph slot. Geometry is written only when this slot is
-    // assigned to a popup — never rebound to live root.frameWidget* props.
+    // assigned to a panel — never rebound to live root.frameWidget* props.
     component PocketHost: Item {
         id: pocket
 
@@ -592,7 +644,7 @@ Item {
         readonly property vector4d morphEffectVector: Qt.vector4d(
             morphEffectRect.x, morphEffectRect.y,
             morphEffectRect.width, morphEffectRect.height)
-        readonly property real visibleReveal: PopupTiming.visibilityAt(reveal)
+        readonly property real visibleReveal: PanelTiming.visibilityAt(reveal)
         readonly property bool screenMatches: !screenName || !fb.shellScreenName || screenName === fb.shellScreenName
         readonly property real fullWidth: Math.max(0, fullRight - fullLeft)
         readonly property real fullHeight: Math.max(0, fullBottom - fullTop)
@@ -619,7 +671,14 @@ Item {
         readonly property real railChromePad: joinPad
         readonly property real freeChromePad: fb.widgetShadowWidth + 2
         readonly property real pixelLeft: Math.max(fb.holeX, widgetLeft - (attachLeft ? 0 : railChromePad))
-        readonly property real pixelTop: Math.max(fb.holeY, widgetTop - (attachBottom ? railChromePad : 0))
+        // The mirror of pixelBottom: the edge opposite the rail is free, so it
+        // must reserve the shadow's full reach. A corner pocket's far edge runs
+        // along the side rail it is glued to and keeps the join pad.
+        readonly property real pixelTop: Math.max(fb.holeY, widgetTop - (attachBottom
+                                                                        ? (attachLeft || attachRight
+                                                                           ? railChromePad
+                                                                           : freeChromePad)
+                                                                        : 0))
         readonly property real pixelRight: Math.min(fb.holeRight, widgetRight + (attachRight ? 0 : railChromePad))
         readonly property real pixelBottom: Math.min(fb.holeBottom, widgetBottom + (attachBottom
                                                                                    ? 0
@@ -629,15 +688,15 @@ Item {
         readonly property real pixelWidth: Math.max(0, pixelRight - pixelLeft)
         readonly property real pixelHeight: Math.max(0, pixelBottom - pixelTop)
         // The coloured fault pass covers the complete body/join/shadow source.
-        readonly property real glitchOutset: PopupMorph.effectOutset()
+        readonly property real glitchOutset: PanelMorph.effectOutset()
         // Exact pocket body — section order stays keyed to this so the chrome
         // halo constructs on the same sweep as the fill.
         readonly property real coreLeft: widgetLeft
         readonly property real coreTop: widgetTop
         readonly property real coreWidth: Math.max(0, widgetRight - widgetLeft)
         readonly property real coreHeight: Math.max(0, widgetBottom - widgetTop)
-        readonly property real pixelSize: drawCut ? PopupResolution.pixelsAt(reveal) : 1
-        readonly property real constructQuality: PopupResolution.qualityAt(reveal)
+        readonly property real pixelSize: drawCut ? PanelResolution.pixelsAt(reveal) : 1
+        readonly property real constructQuality: PanelResolution.qualityAt(reveal)
         readonly property bool constructing: drawCut && (reveal < 0.999
             || pocketGlitch.active || pixelSize > 1.001 || geometryMorphing)
         readonly property bool pixelating: constructing
@@ -744,12 +803,12 @@ Item {
             const targetValue = fb.geometryRect(geo);
             const target = Qt.rect(targetValue.x, targetValue.y,
                                    targetValue.width, targetValue.height);
-            if (!PopupMorph.isUsableRect(target)) {
+            if (!PanelMorph.isUsableRect(target)) {
                 pocket.snapGeometry(geo);
                 return;
             }
 
-            if (!PopupMorph.isUsableRect(current)) {
+            if (!PanelMorph.isUsableRect(current)) {
                 pocket.snapGeometry(geo);
                 return;
             }
@@ -765,12 +824,12 @@ Item {
 
             // Geometry publications can repeat while a Behavior is between its
             // current and requested value. Do not restart the same target.
-            if (geometryMorphing && !PopupMorph.changed(morphToRect, target)) {
+            if (geometryMorphing && !PanelMorph.changed(morphToRect, target)) {
                 screenName = geo.screenName;
                 return;
             }
 
-            if (!PopupMorph.changed(current, target)) {
+            if (!PanelMorph.changed(current, target)) {
                 screenName = geo.screenName;
                 return;
             }
@@ -785,10 +844,10 @@ Item {
             morphToRect = target;
             morphGeometryDuration = Math.max(1, Math.round(
                 fb.root.chromeState.frameAnimationDuration
-                * PopupMorph.geometryDurationFactor(morphFromRect, target,
+                * PanelMorph.geometryDurationFactor(morphFromRect, target,
                                                     morphPhase)));
-            const rawEffect = PopupMorph.effectRect(morphFromRect, target);
-            const effect = PopupMorph.intersectRect(
+            const rawEffect = PanelMorph.effectRect(morphFromRect, target);
+            const effect = PanelMorph.intersectRect(
                 rawEffect, Qt.rect(fb.holeX, fb.holeY,
                                    fb.holeW, fb.holeH));
             morphEffectRect = Qt.rect(effect.x, effect.y,
@@ -816,7 +875,7 @@ Item {
         onMorphPhaseChanged: fb.requestPaints()
         onGeometryMorphingChanged: fb.requestPaints()
 
-        // The frame surface owns the popup fill/join/shadow material. Keep this
+        // The frame surface owns the panel fill/join/shadow material. Keep this
         // effect quad rectangular, clamped to the workspace hole, and exactly
         // coextensive with the source pass; all border strokes are later siblings.
         BootGlitch {
@@ -830,10 +889,10 @@ Item {
             theme: fb.root.theme
             // A flat frame fill cannot reveal source displacement by itself.
             // Raise the same sparse overlay to the non-frame profile so RGB
-            // tears remain legible through the popup interior and chrome.
+            // tears remain legible through the panel interior and chrome.
             strength: 0.52
             density: 0.24
-            split: 0.52
+            split: 0.88
             corner: 0
             cornerPower: fb.root.contentCornerPower
             originX: x
@@ -844,7 +903,7 @@ Item {
             morphProgress: pocket.morphPhase
             morphFromRect: pocket.morphFromVector
             morphToRect: pocket.morphToVector
-            morphInset: PopupMorph.effectInset()
+            morphInset: PanelMorph.effectInset()
             morphOutset: pocket.glitchOutset
         }
 
@@ -857,7 +916,7 @@ Item {
             drawFades: false
         }
 
-        PopupContentTransition {
+        PanelContentTransition {
             id: borderTransition
 
             // Border motion has its own beat: wait for one global animation,

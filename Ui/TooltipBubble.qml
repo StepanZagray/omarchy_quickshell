@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// Canonical tooltip chrome. PanelToolTip supplies the Qt popup behavior,
-// while custom popup hosts such as the bar can reuse this exact visual.
+// Canonical tooltip chrome. PanelToolTip supplies the Qt panel behavior,
+// while custom panel hosts such as the bar can reuse this exact visual.
 BorderSurface {
   id: root
 
@@ -25,7 +25,12 @@ BorderSurface {
     + verticalPadding * 2
   color: background
   borderSpec: tooltipBorderSpec
-  radius: Style.frameCornerRadius
+  // A tooltip always floats clear of whatever it labels. Hosts must leave
+  // Style.shadow.spill of room around the bubble — PanelToolTip does by
+  // rendering in the window overlay, and the bar grows its panel surface.
+  shadow: true
+  // A chip inside the workspace, not a panel shell: content radius.
+  radius: Style.cornerRadius
 
   Text {
     id: label

@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode=${1:-}
+[[ $mode == "off" || $mode == "on" ]] || {
+  printf 'Usage: omarchy-safe-display off|on\n' >&2
+  exit 2
+}
+
+runtime_root=${XDG_RUNTIME_DIR:-/tmp}
+state_dir=$runtime_root/omarchy-safe-display
+state_file=$state_dir/brightness.state
+temp_file=""
+
+mkdir -p "$state_dir"
+chmod 700 "$state_dir"
+
+cleanup() {
+  [[ -z $temp_file || ! -e $temp_file ]] || rm -f -- "$temp_file"
+}
+trap cleanup EXIT
+
+log_notice() {
+  logger -t omarchy-safe-display -- "$*" 2>/dev/null || true
+}
+
+exec {lock_fd}>"$state_dir/operation.lock"
+flock "$lock_fd"
+
+capture_state() {
+  local monitors_json="[]"
+  local device=""
+  local current=""
+  local monitor=""
+
+  [[ ! -s $state_file ]] || return 0
+
+  monitors_json=$(timeout 2s hyprctl monitors -j 2>/dev/null || printf '%s\n' '[]')
+  temp_file=$(mktemp "$state_dir/.brightness.XXXXXX")
+  chmod 600 "$temp_file"
+
+  device=$(omarchy-hw-display 2>/dev/null || true)
+  if [[ -n $device ]]; then
+    current=$(brightnessctl -d "$device" get 2>/dev/null || true)
+    if [[ $current =~ ^[0-9]+$ ]]; then
+      printf 'internal\t%s\t%s\n' "$device" "$current" >>"$temp_file"
+    fi
+  fi
+
+  while IFS= read -r monitor; do
+    [[ -n $monitor ]] || continue
+    case "$monitor" in
+    eDP-*|LVDS-*|DSI-*) continue ;;
+    esac
+
+    current=$(timeout 4s omarchy-brightness-display-ddc "$monitor" 2>/dev/null || true)
+    if [[ $current =~ ^[0-9]+$ ]] && (( current >= 1 && current <= 100 )); then
+      printf 'ddc\t%s\t%s\n' "$monitor" "$current" >>"$temp_file"
+    fi
+  done < <(jq -r '.[] | select(.disabled == false) | .name // empty' <<<"$monitors_json" 2>/dev/null || true)
+
+  if [[ ! -s $temp_file ]]; then
+    log_notice "blank skipped: no controllable display brightness was found"
+    return 1
+  fi
+
+  mv -f -- "$temp_file" "$state_file"
+  temp_file=""
+}
+
+blank_displays() {
+  local kind=""
+  local target=""
+  local saved=""
+
+  [[ ! -s $state_file ]] || return 0
+  capture_state || return 1
+
+  while IFS=$'\t' read -r kind target saved; do
+    case "$kind" in
+    internal)
+      # Keep the eDP link and DPCD backlight out of their absolute-off state.
+      brightnessctl -d "$target" set 1 >/dev/null 2>&1 ||
+        log_notice "blank failed for internal display device $target"
+      ;;
+    ddc)
+      timeout 4s omarchy-brightness-display-ddc "$target" 1% >/dev/null 2>&1 ||
+        log_notice "blank failed for external display $target"
+      ;;
+    esac
+  done <"$state_file"
+
+  log_notice "brightness blank active; connector power left enabled"
+}
+
+restore_displays() {
+  local kind=""
+  local target=""
+  local saved=""
+  local failed=0
+
+  [[ -s $state_file ]] || return 0
+
+  while IFS=$'\t' read -r kind target saved; do
+    case "$kind" in
+    internal)
+      if ! brightnessctl -d "$target" set "$saved" >/dev/null 2>&1; then
+        log_notice "restore failed for internal display device $target"
+        failed=1
+      fi
+      ;;
+    ddc)
+      if ! timeout 4s omarchy-brightness-display-ddc "$target" "$saved%" >/dev/null 2>&1; then
+        log_notice "restore failed for external display $target"
+        failed=1
+      fi
+      ;;
+    esac
+  done <"$state_file"
+
+  # Never let a disconnected or DDC-broken external monitor poison the next
+  # lock cycle. The internal panel is restored independently, and any failed
+  # external restore is logged for manual correction.
+  rm -f -- "$state_file"
+
+  if (( failed == 0 )); then
+    log_notice "display brightness restored"
+  else
+    return 1
+  fi
+}
+
+case "$mode" in
+off) blank_displays ;;
+on) restore_displays ;;
+esac

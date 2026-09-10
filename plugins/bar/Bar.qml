@@ -33,8 +33,7 @@ Item {
     // diagnostics; the built-in bar does not otherwise need it.
     property var manifest: null
     // Mirrors the on-disk `bar-off` flag so the user can hide the bar without
-    // killing the entire shell. Hidden panels stay mapped but park off-screen
-    // without an exclusion zone; updated by the FileView watcher further down.
+    // killing the entire shell; updated by the FileView watcher further down.
     property bool barHidden: false
     property string home: Quickshell.env("HOME")
     property string omarchyConfigDir: home + "/.config/omarchy"
@@ -171,6 +170,23 @@ Item {
             });
         }
         return out;
+    }
+
+    // Logical state and native-window intent, kept separate from widget
+    // geometry so a hidden surface can still be diagnosed without its widgets.
+    function debugBarSurfaces() {
+        return barSurfaces.instances.map(function(window) {
+            return {
+                screen: window.targetScreen ? window.targetScreen.name : "",
+                fullscreen: window.fullscreen,
+                hidden: root.barHidden,
+                parked: window.parked,
+                visible: window.visible,
+                topMargin: window.margins.top,
+                nativeThickness: window.nativeThickness,
+                exclusionMode: window.exclusionMode
+            };
+        });
     }
 
     function targetWindow(target) {
@@ -555,7 +571,7 @@ Item {
     }
 
     // Resolve the live bar-widget instance for a plugin id (e.g. "omarchy.bluetooth").
-    // Only widgets that expose popup open/close methods count; plain indicators
+    // Only widgets that expose panel open/close methods count; plain indicators
     // (clock, workspaces, tray) return null. Used by shell.summon/toggle so
     // panel hotkeys route through the bar instead of a per-target IPC handler
     // that only reaches whichever per-monitor instance claimed the target.
@@ -1003,6 +1019,7 @@ Item {
     }
 
     Variants {
+        id: barSurfaces
         model: Quickshell.screens
 
         delegate: Component {
@@ -1010,6 +1027,7 @@ Item {
                 required property var modelData
 
                 screen: modelData
+                targetScreen: modelData
             }
 
         }
@@ -1081,20 +1099,26 @@ Item {
 
     }
 
-    component BarPanel: PanelWindow {
+    component BarPanel: EdgeSpillWindow {
         id: barWindow
 
-        // Hiding parks the bar just past its screen edge instead of unmapping it.
-        // Unmapping frees the layer surface and the whole scene graph, so every
-        // reveal has to rebuild them — new surface, re-shaped glyphs, re-uploaded
-        // textures — which measures ~150ms against ~20ms to tear down. Parking
-        // keeps the surface alive, so showing is only a margin change.
-        visible: !remapGuard.remapping
-        exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Auto
-        implicitWidth: root.vertical ? root.barSize : 0
-        implicitHeight: root.vertical ? 0 : root.barSize
-        color: root.customFrameActive || root.transparent ? "transparent" : root.background
-        surfaceFormat.opaque: false
+        // Native screen identity can change while a window is hidden/remapped.
+        // Fullscreen policy and remapping follow the assigned output.
+        required property var targetScreen
+
+        // An off-output layer may stop receiving frame callbacks during lock
+        // or fullscreen. Quickshell flushes margin changes during rendering,
+        // so merely restoring a parked surface's margins can leave it stranded
+        // offscreen even after parked becomes false. Unmap while hidden; the
+        // next show creates a layer surface at the visible edge. Keep margins
+        // at zero even while hidden so remapping cannot reuse a parked margin.
+        readonly property bool fullscreen: !!root.shell && typeof root.shell.screenHasFullscreen === "function"
+            && root.shell.screenHasFullscreen(barWindow.targetScreen)
+
+        visible: !root.barHidden && !barWindow.fullscreen && !remapGuard.remapping
+        edge: root.position
+        visualThickness: root.barSize
+        visualColor: root.customFrameActive || root.transparent ? "transparent" : root.background
         WlrLayershell.namespace: "omarchy-bar"
         WlrLayershell.layer: root.customFrameActive ? WlrLayer.Overlay : WlrLayer.Top
 
@@ -1102,23 +1126,10 @@ Item {
             id: remapGuard
 
             window: barWindow
+            screen: barWindow.targetScreen
         }
 
-        margins {
-            top: root.barHidden && root.position === "top" ? -root.barSize : 0
-            bottom: root.barHidden && root.position === "bottom" ? -root.barSize : 0
-            left: root.barHidden && root.position === "left" ? -root.barSize : 0
-            right: root.barHidden && root.position === "right" ? -root.barSize : 0
-        }
-
-        anchors {
-            top: root.position === "top" || root.vertical
-            bottom: root.position === "bottom" || root.vertical
-            left: root.position === "left" || !root.vertical
-            right: root.position === "right" || !root.vertical
-        }
-
-        Loader {
+        visualData: Loader {
             anchors.fill: parent
             sourceComponent: root.vertical ? verticalBar : horizontalBar
 
@@ -1141,10 +1152,23 @@ Item {
         PopupWindow {
             id: tooltipWindow
 
+            // TooltipBubble casts a shadow, and an xdg-popup surface is sized to
+            // its content — so the surface carries a transparent ring of
+            // `spill` on every side with the bubble inset into the middle.
+            readonly property real shadowSpill: Style.shadow.spill
+
             visible: root.tooltipShown && root.tooltipTarget !== null && root.tooltipText !== "" && root.targetBelongsToWindow(root.tooltipTarget, barWindow)
             color: "transparent"
-            implicitWidth: Math.ceil(tooltipBubble.implicitWidth)
-            implicitHeight: Math.ceil(tooltipBubble.implicitHeight)
+            implicitWidth: Math.ceil(tooltipBubble.implicitWidth) + shadowSpill * 2
+            implicitHeight: Math.ceil(tooltipBubble.implicitHeight) + shadowSpill * 2
+
+            // The ring is decoration only; never let it eat pointer events.
+            mask: Region {
+                x: tooltipWindow.shadowSpill
+                y: tooltipWindow.shadowSpill
+                width: Math.ceil(tooltipBubble.implicitWidth)
+                height: Math.ceil(tooltipBubble.implicitHeight)
+            }
 
             anchor {
                 id: tooltipAnchor
@@ -1160,28 +1184,34 @@ Item {
                     if (!root.targetBelongsToWindow(target, barWindow))
                         return ;
 
-                    var popupWidth = tooltipWindow.implicitWidth;
-                    var popupHeight = tooltipWindow.implicitHeight;
-                    var localX = target.width / 2 - popupWidth / 2;
+                    // The bubble, not the surface: the shadow ring must not
+                    // enter placement.
+                    var panelWidth = Math.ceil(tooltipBubble.implicitWidth);
+                    var panelHeight = Math.ceil(tooltipBubble.implicitHeight);
+                    var localX = target.width / 2 - panelWidth / 2;
                     var localY = target.height + 6;
                     if (root.position === "bottom") {
-                        localY = -popupHeight - 6;
+                        localY = -panelHeight - 6;
                     } else if (root.position === "left") {
                         localX = target.width + 6;
-                        localY = target.height / 2 - popupHeight / 2;
+                        localY = target.height / 2 - panelHeight / 2;
                     } else if (root.position === "right") {
-                        localX = -popupWidth - 6;
-                        localY = target.height / 2 - popupHeight / 2;
+                        localX = -panelWidth - 6;
+                        localY = target.height / 2 - panelHeight / 2;
                     }
                     var point = barWindow.contentItem.mapFromItem(target, localX, localY);
-                    tooltipAnchor.rect.x = Math.round(point.x);
-                    tooltipAnchor.rect.y = Math.round(point.y);
+                    tooltipAnchor.rect.x = Math.round(point.x) - tooltipWindow.shadowSpill;
+                    tooltipAnchor.rect.y = Math.round(point.y) - tooltipWindow.shadowSpill;
                 }
             }
 
             TooltipBubble {
                 id: tooltipBubble
 
+                x: tooltipWindow.shadowSpill
+                y: tooltipWindow.shadowSpill
+                width: implicitWidth
+                height: implicitHeight
                 text: root.tooltipText
                 fontFamily: root.fontFamily
             }
@@ -1843,7 +1873,7 @@ Item {
             }
         }
 
-        GlitchUnderline {
+        IndicatorLine {
             id: openPanelIndicator
 
             readonly property int inset: Style.space(2)

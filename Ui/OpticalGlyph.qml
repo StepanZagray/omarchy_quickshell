@@ -18,10 +18,14 @@ Item {
   readonly property real tightWidth: Math.max(1, glyphMetrics.tightBoundingRect.width)
   readonly property real tightHeight: Math.max(1, glyphMetrics.tightBoundingRect.height)
   readonly property real horizontalCorrection: glyph.implicitWidth / 2 - (glyphMetrics.tightBoundingRect.x + tightWidth / 2)
-  readonly property real verticalCorrection: centerPaintedVertically
-    ? glyph.implicitHeight / 2
-      - (glyph.baselineOffset + glyphMetrics.tightBoundingRect.y + tightHeight / 2)
-    : 0
+  // Baseline that centers the painted box in this item, snapped to a whole
+  // pixel. The rasterizer snaps the baseline anyway; letting it do so after
+  // the fact leaves the painted box up to half a pixel off center, which is
+  // enough to move a glyph a full row when its ink height and the item's
+  // height disagree on parity.
+  readonly property real centeredBaseline:
+    Math.round((height - tightHeight) / 2 - glyphMetrics.tightBoundingRect.y)
+  readonly property real centeredGlyphY: centeredBaseline - glyph.baselineOffset
   readonly property real paintedCenterX: glyph.x + glyphMetrics.tightBoundingRect.x + tightWidth / 2
   readonly property real paintedCenterY: glyph.y + glyph.baselineOffset
     + glyphMetrics.tightBoundingRect.y + tightHeight / 2
@@ -44,9 +48,10 @@ Item {
     // Center the pixels that the glyph actually paints, rather than the font's
     // asymmetric line box. This keeps every Nerd Font icon centered in the
     // same square toolbar canvas without per-icon offsets.
-    anchors.centerIn: parent
+    anchors.horizontalCenter: parent.horizontalCenter
     anchors.horizontalCenterOffset: root.horizontalCorrection
-    anchors.verticalCenterOffset: root.verticalCorrection
+    anchors.verticalCenter: root.centerPaintedVertically ? undefined : parent.verticalCenter
+    y: root.centerPaintedVertically ? root.centeredGlyphY : y
     text: root.text
     color: root.color
     font.family: root.fontFamily

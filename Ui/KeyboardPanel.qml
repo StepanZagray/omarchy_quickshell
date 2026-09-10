@@ -1,16 +1,16 @@
-// Layer-shell popup attached to a bar widget icon, designed for
+// Layer-shell panel attached to a bar widget icon, designed for
 // click-driven AND keyboard-driven panels (e.g. SUPER+CTRL+W summon).
 // Built on PanelWindow with a brief WlrKeyboardFocus.Exclusive prime followed
 // by OnDemand rather than PopupWindow (xdg-popup). The prime acquires focus
 // both when the surface maps and when it reopens while still mapped for its
 // fade-out. xdg-popups don't get that — they only receive keys after a
 // click/hover routes focus through their parent surface — so keyboard-summoned
-// popups fell flat without it.
+// panels fell flat without it.
 // Exclusive would also grant map-time focus, but it makes Hyprland route
 // *every* pointer event to the exclusive surface no matter which output
 // the cursor is over, which leaves clicks on any other monitor unable to
 // reach the dismissal surfaces below.
-// API is a subset of Common.PopupCard: anchorItem, owner, bar, open,
+// API is a subset of Common.PanelCard: anchorItem, owner, bar, open,
 // padding, margin, contentWidth/Height, centerOnBar, default contentItem.
 // Missing on purpose (for now): triggerMode ("hover"), containsMouse.
 // Positioning: full-screen layer-shell with the card placed inside at
@@ -30,7 +30,7 @@ import qs.Commons
 // Outside-click dismissal: an overlay MouseArea catches clicks, with the
 // QsWindow.mask subtracting the bar strip so clicks on the bar still
 // reach the bar widgets (activePopout coordinator hands off to another
-// popup if the user clicks a different bar icon).
+// panel if the user clicks a different bar icon).
 PanelWindow {
     // --- screen + lifetime ---------------------------------------------------
     // Keyboard focus follows `open` (NOT `visible`). The window remains
@@ -52,14 +52,14 @@ PanelWindow {
     required property QtObject bar
     property var owner: null
     property int margin: Style.gapsOut
-    property int padding: Style.spacing.popupPadding
+    property int padding: Style.spacing.panelCardPadding
     property int paddingTop: Style.space(8)
     property int paddingRight: -8
     property int paddingBottom: Style.space(20)
     property int paddingLeft: Style.space(0)
     property int contentWidth: Style.space(280)
     property int contentHeight: Style.space(200)
-    property var borderSpec: Border.surfaceSpec("popups", "border", Color.popups.border, Math.max(1, Style.space(2)))
+    property var borderSpec: Border.surfaceSpec("panels", "border", Color.panels.border, Math.max(1, Style.space(2)))
     property bool centerOnBar: false
     // Top-bar panels live in the frame's upper-right corner by default. The
     // calendar opts out and stays centred, matching the previous desktop shell.
@@ -134,8 +134,19 @@ PanelWindow {
     // parallel axis (along the bar) the anchor item's reported position is
     // still consistent with the bar content origin, so it's accurate for
     // centering the card under the icon.
-    readonly property real barW: anchorWindow ? anchorWindow.width : screenW
-    readonly property real barH: anchorWindow ? anchorWindow.height : 0
+    readonly property rect barRect: {
+        if (!anchorWindow)
+            return Qt.rect(0, 0, screenW, 0);
+
+        if ("visualRect" in anchorWindow)
+            return anchorWindow.visualRect;
+
+        return Qt.rect(0, 0, anchorWindow.width, anchorWindow.height);
+    }
+    readonly property real barW: barRect.width
+    readonly property real barH: barRect.height
+    readonly property real nativeBarW: anchorWindow ? anchorWindow.width : screenW
+    readonly property real nativeBarH: anchorWindow ? anchorWindow.height : 0
     readonly property point cardOrigin: {
         if (!anchorItem || !bar)
             return Qt.point(margin, margin);
@@ -272,7 +283,7 @@ PanelWindow {
     onContentHeightChanged: queueContentMorph()
     onCardOriginChanged: queueContentMorph()
     // Coordinate on `open`, not `visible`. `visible` lags into the fade-out
-    // animation, which made ownership transfer to a sibling popup race.
+    // animation, which made ownership transfer to a sibling panel race.
     onOpenChanged: {
         const targetRect = targetContentRect();
         lastContentRect = targetRect;
@@ -326,7 +337,7 @@ PanelWindow {
     // Full-screen layer-shell. The visible card is positioned inside via
     // `cardOrigin`. The `mask` below makes the bar area click-through (so
     // the user can click another bar icon while the panel is open and the
-    // activePopout coordinator swaps to that popup); everywhere else, the
+    // activePopout coordinator swaps to that panel); everywhere else, the
     // overlay catches the click and dismisses via the MouseArea below.
     anchors {
         top: true
@@ -400,10 +411,10 @@ PanelWindow {
 
         function barPoint(px, py) {
             if (root.barPos === "bottom")
-                return Qt.point(px, py - (root.screenH - root.barH));
+                return Qt.point(px, py - (root.screenH - root.nativeBarH));
 
             if (root.barPos === "right")
-                return Qt.point(px - (root.screenW - root.barW), py);
+                return Qt.point(px - (root.screenW - root.nativeBarW), py);
 
             return Qt.point(px, py);
         }
@@ -507,8 +518,14 @@ PanelWindow {
         y: root.cardOrigin.y
         width: root.contentWidth
         height: root.contentHeight
-        color: root.frameAttached ? "transparent" : Color.popups.background
+        color: root.frameAttached ? "transparent" : Color.panels.background
         borderSpec: root.frameAttached ? Border.none() : root.borderSpec
+        // A frame-attached card is a pocket in the desktop frame, and
+        // Chrome/WidgetBorder already casts the whole silhouette's shadow.
+        // Free-standing, it floats clear and casts its own. The surrounding
+        // layer-shell surface is full-screen, so the tail always has room.
+        shadow: !root.frameAttached
+        chromeOpen: root.open
         padding: 0
         radius: root.chromeShell ? root.chromeShell.frameCornerRadius : Style.frameCornerRadius
         opacity: root.popoutSwitching ? (root.open ? 1 : 0) : 1
@@ -644,14 +661,14 @@ PanelWindow {
 
     }
 
-    PopupContentTransition {
+    PanelContentTransition {
         id: contentTransition
 
         duration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration
         onClosed: root.publishChrome()
     }
 
-    PopupMorphTransition {
+    PanelMorphTransition {
         id: contentMorph
 
         duration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration

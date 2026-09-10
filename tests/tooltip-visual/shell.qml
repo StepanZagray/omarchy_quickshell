@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 
 // Isolated rendering fixture for the shared tooltip chrome. The left tooltip
-// exercises PanelToolTip's popup host; the right one is the exact visual used
+// exercises PanelToolTip's panel host; the right one is the exact visual used
 // directly by the bar.
 ShellRoot {
     id: root
@@ -27,7 +27,7 @@ ShellRoot {
         }
 
         Item {
-            id: popupAnchor
+            id: panelAnchor
 
             x: 340
             y: 330

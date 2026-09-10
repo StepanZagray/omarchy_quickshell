@@ -11,10 +11,12 @@ Text {
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.caption
 
-  color: Qt.darker(foreground, 1.4)
+  color: Style.tertiaryText(foreground)
   font.family: fontFamily
   font.pixelSize: fontSize
-  font.bold: true
+  font.bold: false
+  font.capitalization: Font.AllUppercase
+  font.letterSpacing: Style.sectionHeaderSpacing
 
   // Glyphs can paint above the box Text reserves for them: JetBrainsMono Nerd
   // Font's outlines run 10% of the em past its own ascent, and a patched or

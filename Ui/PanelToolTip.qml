@@ -27,6 +27,10 @@ ToolTip {
   delay: 400
   padding: 0
   background: null
+  // A popup does not fade itself out. Qt's Basic style ships a 150ms opacity
+  // exit on ToolTip; the shell drops it so a tooltip leaves the moment the
+  // pointer does. The enter fade stays: the objection is to lingering.
+  exit: null
 
   contentItem: TooltipBubble {
     text: root.text

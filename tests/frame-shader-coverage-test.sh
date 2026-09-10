@@ -20,8 +20,8 @@ forbid() {
   fi
 }
 
-# The frame owns an attached popup's silhouette. Its effect quad must therefore
-# be rectangular: a popup squircle clip cuts away the two inverted rail joins.
+# The frame owns an attached panel's silhouette. Its effect quad must therefore
+# be rectangular: a panel squircle clip cuts away the two inverted rail joins.
 require Chrome/FrameBorder.qml 'corner: 0' frame-rectangular
 
 # Neither source pixelation nor the colored overlay may enter the fixed frame.
@@ -47,7 +47,7 @@ require Chrome/shaders/pocketPixelate.frag 'local = px - rect\.xy' chrome-sampli
 require Chrome/FrameBorder.qml 'id: shaderScene' shader-scene
 require Chrome/FrameBorder.qml 'pocket: pocket[[:space:]]+animationProgress: pocket\.borderProgress[[:space:]]+drawOutline: false[[:space:]]+drawFades: false' shadow-border-timing
 require Chrome/FrameBorder.qml 'pocket: pocket[AB][[:space:]]+drawShadow: false' border-overlay-only
-require Chrome/FrameBorder.qml 'PopupContentTransition \{' content-timing
+require Chrome/FrameBorder.qml 'PanelContentTransition \{' content-timing
 require Chrome/FrameBorder.qml 'duration: Math\.max\(1, Math\.round\([[:space:]]*fb\.root\.chromeState\.frameAnimationDuration / 2\)\)' border-animation-duration
 require Chrome/FrameBorder.qml 'delayFactor: 2' border-animation-delay
 require Chrome/FrameBorder.qml 'animationProgress: pocket[AB]\.borderProgress' content-timing
@@ -78,9 +78,9 @@ require Chrome/WidgetBorder.qml 'origin\.y: rail\.vertical \? \(rail\.startSolid
 
 # Content lives on a second Wayland surface. Its shader quad is also rectangular
 # when frame-attached; free-standing cards retain their outer squircle mask.
-require Ui/PopupCard.qml 'corner: root\.frameAttached \? 0 :' popup-content
+require Ui/PanelCard.qml 'corner: root\.frameAttached \? 0 :' panel-content
 require Ui/KeyboardPanel.qml 'corner: root\.frameAttached \? 0 :' panel-content
-require plugins/osd/Osd.qml 'corner: panel\.frameAttached \? 0 :' osd-content
+require plugins/osd/OsdCard.qml 'corner: card\.frameAttached \? 0 :' osd-content
 
 if ((failures > 0)); then
   printf '\n%d frame shader coverage check(s) failed\n' "$failures"

@@ -3,7 +3,7 @@ import qs.Commons
 import "../fx"
 
 // Squircle surface with Omarchy border specs. The fourth-power superellipse is
-// shared with the desktop frame, popup pockets, launcher, and media artwork.
+// shared with the desktop frame, panel pockets, launcher, and media artwork.
 Item {
   id: root
 
@@ -16,6 +16,25 @@ Item {
   property real rightPadding: padding
   property real bottomPadding: padding
   property real leftPadding: padding
+  // Opt-in outward shadow, for surfaces that float clear of everything behind
+  // them — panel cards, menus, tooltips, toasts. Off by default because most
+  // BorderSurfaces are rows, fields and buttons sitting inside such a card, and
+  // those must not each cast their own. A frame-attached pocket also leaves it
+  // off: Chrome/WidgetBorder casts that one as part of the frame silhouette.
+  // The host needs Style.shadow.spill of room outside this item on every side.
+  property bool shadow: false
+  // A panel never fades itself. Its border paints at full spec alpha for as
+  // long as the surface is mapped, and the surface simply goes when it closes;
+  // the construct/deconstruct beat is carried by the content glitch and by the
+  // shadow below, which is the one thing allowed to ramp. Frame-attached
+  // pockets already worked this way — Chrome/FrameBorder switches their
+  // outline on `drawCut` rather than fading it — so free-standing cards now
+  // match the frame instead of contradicting it.
+  //
+  // Drives the shadow's ramp. Leave it alone on surfaces that simply appear
+  // with their window; bind it to the panel's open state on ones that
+  // construct.
+  property bool chromeOpen: true
 
   readonly property real borderTop: Border.top(borderSpec)
   readonly property real borderRight: Border.right(borderSpec)
@@ -26,12 +45,41 @@ Item {
   readonly property real contentBottomInset: borderBottom + bottomPadding
   readonly property real contentLeftInset: borderLeft + leftPadding
   readonly property bool usesOverlayBorder: Border.needsOverlay(borderSpec)
+  // How far inside these bounds the surface actually paints. Published so a
+  // shadow — the one below, or a sibling CardShadow where this surface clips or
+  // is layered — can stop exactly where the paint starts instead of at the
+  // layout box, which would leave an unpainted hairline between the two.
+  readonly property alias paintInset: fill.paintInset
+
+  // Loaded on demand, like the overlay border below: the shell instantiates
+  // BorderSurface for rows, cells and buttons by the hundred, and a shadow is
+  // wanted on a handful of them. Behind the fill via z, not declaration order,
+  // because the fill is declared here and a Loader placed above it would still
+  // have to out-rank the caller's children.
+  Loader {
+    anchors.fill: parent
+    z: -1
+    active: root.shadow
+
+    sourceComponent: CardShadow {
+      anchors.fill: parent
+      radius: root.radius
+      inset: root.paintInset
+      open: root.chromeOpen
+    }
+  }
 
   SquircleSurface {
+    id: fill
+
+    readonly property color strokeColor: Border.color(root.borderSpec)
+
     anchors.fill: parent
     color: root.color
-    borderColor: Border.canUseNative(root.borderSpec)
-      ? Border.color(root.borderSpec) : "transparent"
+    borderColor: Border.canUseNative(root.borderSpec) ? strokeColor : "transparent"
+    // Width is deliberately not animated. paintInset keys off it, and a width
+    // that crossed zero would move the silhouette the shadow is masked against
+    // mid-fade, pumping the contact edge.
     borderWidth: Border.canUseNative(root.borderSpec)
       ? Border.uniformWidth(root.borderSpec) : 0
     radius: root.radius

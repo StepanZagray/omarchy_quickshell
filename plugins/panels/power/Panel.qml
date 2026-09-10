@@ -357,11 +357,11 @@ Panel {
             Text {
               id: heroStatus
               text: root.heroStatusText.toUpperCase()
-              color: Qt.darker(root.bar.foreground, 1.4)
+              color: Style.tertiaryText(root.bar.foreground)
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
-              font.letterSpacing: 1.2
+              font.letterSpacing: Style.sectionHeaderSpacing
               elide: Text.ElideRight
               width: parent.width
             }
@@ -517,8 +517,7 @@ Panel {
   }
 
   component InfoLabel: Text {
-    color: root.bar.foreground
-    opacity: 0.6
+    color: Style.secondaryText(root.bar.foreground)
     font.family: root.bar.fontFamily
     font.pixelSize: Style.font.bodySmall
   }

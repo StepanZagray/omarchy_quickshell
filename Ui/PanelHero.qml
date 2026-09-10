@@ -19,7 +19,7 @@ Item {
   // space itself, so callers never do the geometry.
   property Component trailingControl: null
 
-  readonly property color dim: Qt.darker(foreground, 1.4)
+  readonly property color dim: Style.tertiaryText(foreground)
   readonly property real trailingInset: trailingLoader.item && trailingLoader.item.visible ? trailingLoader.width + Style.space(12) : 0
 
   width: parent ? parent.width : implicitWidth
@@ -53,8 +53,8 @@ Item {
         width: Math.min(implicitWidth, Math.max(0, parent.width - (detailPill.visible ? detailPill.implicitWidth + Style.space(8) : 0)))
         color: root.foreground
         font.family: root.fontFamily
-        font.pixelSize: Style.font.title
-        font.bold: true
+        font.pixelSize: Style.font.heading
+        font.weight: Font.DemiBold
         elide: Text.ElideRight
       }
 
@@ -77,7 +77,7 @@ Item {
           id: detailText
           anchors.centerIn: parent
           text: root.detail
-          color: root.dim
+          color: Style.secondaryText(root.foreground)
           font.family: root.fontFamily
           font.pixelSize: Style.font.body
           font.bold: true
@@ -93,8 +93,8 @@ Item {
       color: root.dim
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
-      font.bold: true
-      font.letterSpacing: 1.2
+      font.bold: false
+      font.letterSpacing: Style.sectionHeaderSpacing
       elide: Text.ElideRight
     }
   }

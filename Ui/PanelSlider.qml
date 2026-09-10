@@ -1,3 +1,5 @@
+// Slider control used by panel rows. The row surface belongs to the caller so
+// each panel can compose the slider with its own labels, meters, or actions.
 import QtQuick
 import qs.Commons
 
@@ -10,36 +12,62 @@ Item {
     property real maximum: 1
     property real step: 0.05
     property bool integer: false
-    property color trackColor: bar ? Style.selectedFillFor(bar.foreground, Color.accent) : "#333"
+    property color trackColor: Style.selectedFillFor(bar ? bar.foreground : Color.foreground, Color.accent)
     property color fillColor: bar ? bar.foreground : Color.foreground
     property color knobColor: bar ? bar.foreground : Color.foreground
+    property color tickColor: bar ? bar.background : Color.background
+    property real sliderOpacity: 1
     property bool dragging: false
     property real trackHeight: Math.max(4, Math.round(Style.spacing.controlHeight * 0.11))
     property real knobSize: Math.max(14, Math.round(Style.spacing.controlHeight * 0.38))
     property real liveValue: value
     // macOS-style notches. When > 1, that many evenly-spaced tick marks are cut
-    // into the track (drawn in the panel background color, so only the part
-    // crossing the track shows). Purely visual — snapping is the caller's job via
-    // `integer`/`step` or an index-based value. Default 0 leaves the track plain.
+    // into the track. Snapping remains the caller's job via integer/step.
     property int tickCount: 0
-    property color tickColor: bar ? bar.background : Color.background
     readonly property real range: Math.max(0.0001, maximum - minimum)
     readonly property real progress: Math.max(0, Math.min(1, (liveValue - minimum) / range))
-    readonly property bool _hot: mouseArea.containsMouse || root.dragging
+    readonly property real sliderImplicitHeight: Math.max(Style.space(22), knobSize + Style.spacing.md)
+    readonly property bool _trackHot: mouseArea.containsMouse || root.dragging
 
     signal moved(real value)
     signal released(real value)
-    // Right-click is a secondary action on the whole track — audio uses it to
-    // mute the channel the slider belongs to. Dragging stays left-button only.
+    // Right-click is a secondary action on the track — audio uses it to mute
+    // the channel the slider belongs to. Dragging stays left-button only.
     signal rightClicked()
 
-    onValueChanged: {
-        if (!dragging) {
-            liveValue = value;
-        }
+    function _valueFromX(x) {
+        var width = Math.max(1, track.width)
+        var clamped = Math.max(0, Math.min(width, x))
+        var raw = root.minimum + (clamped / width) * root.range
+        if (root.integer)
+            raw = Math.round(raw)
+
+        return Math.max(root.minimum, Math.min(root.maximum, raw))
     }
+
+    function _moveFromX(x) {
+        var next = _valueFromX(x)
+        liveValue = next
+        moved(next)
+    }
+
+    function _beginDrag(x) {
+        dragging = true
+        _moveFromX(x)
+    }
+
+    function _endDrag() {
+        dragging = false
+        released(liveValue)
+        liveValue = value
+    }
+
     implicitWidth: Style.space(200)
-    implicitHeight: Math.max(Style.space(22), knobSize + Style.spacing.md)
+    implicitHeight: sliderImplicitHeight
+    onValueChanged: {
+        if (!dragging)
+            liveValue = value
+    }
 
     Rectangle {
         id: track
@@ -69,9 +97,7 @@ Item {
                 duration: Math.round(Style.animationDuration * 0.47)
                 easing.type: Easing.OutCubic
             }
-
         }
-
     }
 
     Repeater {
@@ -87,7 +113,6 @@ Item {
             anchors.verticalCenter: track.verticalCenter
             x: Math.max(0, Math.min(track.width - width, track.width * (index / (root.tickCount - 1)) - width / 2))
         }
-
     }
 
     BorderSurface {
@@ -97,10 +122,10 @@ Item {
         height: root.knobSize
         radius: root.knobSize / 2
         color: root.knobColor
-        borderSpec: Border.flat(root.bar ? root.bar.background : "#101315", Math.max(1, Style.space(2)))
+        borderSpec: Border.flat(root.bar ? root.bar.background : Color.background, Math.max(1, Style.space(2)))
         anchors.verticalCenter: track.verticalCenter
         x: Math.max(0, Math.min(track.width - width, track.width * root.progress - width / 2))
-        scale: root._hot ? 1.15 : 1
+        scale: root._trackHot ? 1.15 : 1
 
         Behavior on x {
             enabled: !root.dragging
@@ -109,7 +134,6 @@ Item {
                 duration: Math.round(Style.animationDuration * 0.47)
                 easing.type: Easing.OutCubic
             }
-
         }
 
         Behavior on scale {
@@ -117,22 +141,11 @@ Item {
                 duration: Math.round(Style.animationDuration * 0.37)
                 easing.type: Easing.OutCubic
             }
-
         }
-
     }
 
     MouseArea {
         id: mouseArea
-
-        function valueFromX(x) {
-            var clamped = Math.max(0, Math.min(track.width, x));
-            var raw = root.minimum + (clamped / track.width) * root.range;
-            if (root.integer)
-                raw = Math.round(raw);
-
-            return Math.max(root.minimum, Math.min(root.maximum, raw));
-        }
 
         anchors.fill: parent
         hoverEnabled: true
@@ -140,44 +153,35 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: function(mouse) {
             if (mouse.button !== Qt.LeftButton)
-                return ;
+                return
 
-            root.dragging = true;
-            var next = valueFromX(mouse.x);
-            root.liveValue = next;
-            root.moved(next);
+            root._beginDrag(mouse.x)
         }
         onClicked: function(mouse) {
             if (mouse.button === Qt.RightButton)
-                root.rightClicked();
-
+                root.rightClicked()
         }
         onPositionChanged: function(mouse) {
             if (!root.dragging)
-                return ;
+                return
 
-            var next = valueFromX(mouse.x);
-            root.liveValue = next;
-            root.moved(next);
+            root._moveFromX(mouse.x)
         }
         onReleased: function(mouse) {
             if (mouse.button !== Qt.LeftButton)
-                return ;
+                return
 
-            root.dragging = false;
-            root.released(root.liveValue);
-            root.liveValue = root.value;
+            root._endDrag()
         }
         onWheel: function(wheel) {
-            var delta = wheel.angleDelta.y > 0 ? root.step : -root.step;
-            var next = Math.max(root.minimum, Math.min(root.maximum, root.liveValue + delta));
+            var delta = wheel.angleDelta.y > 0 ? root.step : -root.step
+            var next = Math.max(root.minimum, Math.min(root.maximum, root.liveValue + delta))
             if (root.integer)
-                next = Math.round(next);
+                next = Math.round(next)
 
-            root.liveValue = next;
-            root.moved(next);
-            root.released(next);
+            root.liveValue = next
+            root.moved(next)
+            root.released(next)
         }
     }
-
 }

@@ -1,7 +1,7 @@
 import QtQuick
 import "."
 
-// Drop-in squircle replacement for Rectangle in popup controls. Uses the same
+// Drop-in squircle replacement for Rectangle in panel controls. Uses the same
 // fourth-power superellipse as SquircleSurface / FrameBorder. Set clipContents
 // when children (e.g. album art) must be masked to the squircle silhouette.
 // Pass `root` to inherit contentCornerRadius and contentCornerPower from Theme.

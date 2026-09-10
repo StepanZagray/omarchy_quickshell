@@ -20,6 +20,103 @@ function connectionIcon(kind, signalStrength) {
   return "󰤮"
 }
 
+// Internet reachability, as distinct from link state. An associated Wi-Fi or a
+// wired link says nothing about whether packets reach the internet: a captive
+// portal holds every request until the user registers in a browser, and a
+// network can equally be up while nothing gets through at all.
+var internetOnline = "online"
+var internetPortal = "portal"
+var internetOffline = "offline"
+var internetUnknown = "unknown"
+
+// NetworkManager's connectivity enum reduced to the verdicts the panel acts on.
+// Limited and None both mean the link is up and nothing is getting through,
+// which is the same thing to the user as a probe that never came back.
+function nmInternetStatus(connectivity, enums) {
+  var values = enums || {}
+  if (connectivity === values.Portal) return internetPortal
+  if (connectivity === values.Limited || connectivity === values.None) return internetOffline
+  if (connectivity === values.Full) return internetOnline
+  return internetUnknown
+}
+
+// Two sources, neither of them sufficient alone. NetworkManager only re-checks
+// every connectivity.interval seconds (300 by default) and calls a portal that
+// drops packets merely "limited" -- waiting for it is how a sign-in page goes
+// unoffered. The panel's probe is first-hand and on demand, but it reads one
+// HTTP answer and can be fooled by a portal that mimics a check response.
+//
+// So: a portal seen by either source is a portal, because missing a real one
+// costs the user the only way in, while a spurious one costs a glance at a
+// banner -- and the panel makes NetworkManager re-check as soon as the two
+// disagree, so a portal cleared in the browser does not linger.
+function internetStatus(connected, nmStatus, probeVerdict) {
+  if (!connected) return internetOffline
+  if (probeVerdict === internetPortal || nmStatus === internetPortal) return internetPortal
+  if (probeVerdict === internetOnline) return internetOnline
+  // One unreachable check host is not proof of an unreachable internet: the
+  // probe only gets to say "no internet" when NetworkManager is not reporting
+  // a live one.
+  if (probeVerdict === internetOffline) return nmStatus === internetOnline ? internetOnline : internetOffline
+  return nmStatus || internetUnknown
+}
+
+// `omarchy-network-portal` output. An unrecognized or missing state means the
+// probe could not reach a verdict, and the caller keeps whatever it had.
+function parsePortalProbe(raw) {
+  var next = parseKeyValue(raw)
+  var state = next.state || ""
+  if (state !== internetPortal && state !== internetOffline && state !== internetOnline) state = ""
+  return {
+    state: state,
+    url: state === internetPortal ? (next.url || "") : ""
+  }
+}
+
+// The hero line under the network name. Silent while the connection works:
+// this is a warning, not a status readout.
+function internetNotice(connected, status, isOpenWifi) {
+  if (!connected) return ""
+  if (status === internetPortal) return isOpenWifi ? "PUBLIC WI-FI · SIGN-IN REQUIRED" : "SIGN-IN REQUIRED"
+  if (status === internetOffline) return "CONNECTED · NO INTERNET"
+  return ""
+}
+
+// The banner only exists where sign-in is the answer, and says a different
+// thing for each of the two ways that happens: a portal answering for the
+// network (do this now), and a link that carries nothing (this might be why).
+function signInLabel(status, checking) {
+  if (checking) return "Checking for sign-in…"
+  if (status === internetOffline) return "Try the sign-in page"
+  return "Open the sign-in page"
+}
+
+// The bar pill only ever has room for the verdict itself.
+function barTroubleHint(status) {
+  if (status === internetPortal) return "Sign-in required"
+  if (status === internetOffline) return "No internet"
+  return ""
+}
+
+// A captive portal hijacks the first plain-HTTP page the browser asks for.
+// neverssl.com is a deliberately HTTP-only page that exists for exactly that,
+// so opening it is the one request every portal reliably redirects to its
+// sign-in form -- an HTTPS URL would just fail its certificate check instead.
+// It is the fallback: the probe usually knows the portal's own address.
+var registrationUrl = "http://neverssl.com"
+
+// The portal's own redirect target beats the decoy when the probe saw one: it
+// is the sign-in form itself, already carrying whatever session the gateway
+// handed out.
+function signInUrl(portalUrl) {
+  var url = String(portalUrl || "")
+  return url.indexOf("http://") === 0 || url.indexOf("https://") === 0 ? url : registrationUrl
+}
+
+function registrationCommand(portalUrl) {
+  return ["omarchy-launch-browser", signInUrl(portalUrl)]
+}
+
 function formatHeaderSpeed(mbps) {
   var v = parseInt(mbps, 10)
   if (!v || v < 0) return ""
@@ -270,6 +367,7 @@ function wifiRow(network) {
   // wrapper. Callers that need the object resolve it via networkForSsid().
   return {
     connected: !!network.connected,
+    stateChanging: !!network.stateChanging,
     known: !!network.known,
     ssid: network.name || "",
     signal: Math.round((network.signalStrength || 0) * 100),
@@ -299,8 +397,10 @@ function wifiSectionTitle(wifiNetworks, index) {
   return ""
 }
 
-function isProtected(security, openSecurity) {
-  return security !== openSecurity
+function isProtected(security, openSecurity, oweSecurity) {
+  // Enhanced Open encrypts the radio link without a shared password.
+  // Browser registration is independent of Wi-Fi authentication.
+  return security !== openSecurity && security !== oweSecurity
 }
 
 // The password arrives on stdin and reaches nmcli through the scriptable
@@ -316,25 +416,25 @@ var enterpriseConnectScript =
   " && nmcli connection up uuid \"$u\"" +
   " || { nmcli connection delete uuid \"$u\" >/dev/null 2>&1; false; }"
 
-function networkFailureReason(reason, reasons) {
+function networkFailureReason(reason, reasons, protectedNetwork) {
   var r = reasons || {}
-  if (reason === r.NoSecrets) return "Passphrase required"
-  if (reason === r.WifiAuthTimeout) return "Wrong password"
+  if (reason === r.NoSecrets) return protectedNetwork === false ? "Connection failed" : "Passphrase required"
+  if (reason === r.WifiAuthTimeout) return protectedNetwork === false ? "Connection timed out" : "Wrong password"
   if (reason === r.WifiNetworkLost) return "Network lost"
   if (reason === r.WifiClientDisconnected) return "Disconnected"
   if (reason === r.WifiClientFailed) return "Connection failed"
   return "Failed to connect"
 }
 
-// Whether a failed connect should reopen the passphrase prompt. NoSecrets
-// always means credentials are missing. An auth timeout on a protected
+// Whether a failed connect should reopen the passphrase prompt. Public
+// networks never need one, even when the backend reports NoSecrets.
+// An auth timeout on a protected
 // network means the saved passphrase is wrong (the same profile a first
 // failed attempt leaves behind as "known"), so the user needs a chance to
 // re-enter it -- connectWithPsk overwrites the stored PSK on submit.
 function shouldRepromptPassphrase(reason, isProtected, reasons) {
   var r = reasons || {}
-  if (reason === r.NoSecrets) return true
-  return !!isProtected && reason === r.WifiAuthTimeout
+  return !!isProtected && (reason === r.NoSecrets || reason === r.WifiAuthTimeout)
 }
 
 if (typeof module !== "undefined") {
@@ -342,6 +442,15 @@ if (typeof module !== "undefined") {
     parseNetworkStatus: parseNetworkStatus,
     wifiIconFor: wifiIconFor,
     connectionIcon: connectionIcon,
+    nmInternetStatus: nmInternetStatus,
+    internetStatus: internetStatus,
+    parsePortalProbe: parsePortalProbe,
+    internetNotice: internetNotice,
+    signInLabel: signInLabel,
+    barTroubleHint: barTroubleHint,
+    registrationUrl: registrationUrl,
+    signInUrl: signInUrl,
+    registrationCommand: registrationCommand,
     formatHeaderSpeed: formatHeaderSpeed,
     formatHeaderFreq: formatHeaderFreq,
     headerDetail: headerDetail,

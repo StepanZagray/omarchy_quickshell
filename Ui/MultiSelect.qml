@@ -5,7 +5,7 @@ import Quickshell.Io
 import qs.Commons
 
 // Searchable multi-select dropdown. Trigger shape matches Dropdown /
-// SearchableDropdown; the popup shows a search field, an optional refresh
+// SearchableDropdown; the panel shows a search field, an optional refresh
 // button, and a checkbox list. Click rows to toggle. Use when callers
 // need to pick zero or more items from a (possibly long, possibly
 // dynamic) list.
@@ -14,7 +14,7 @@ import qs.Commons
 //   - static `options`: string[] or [{ value, label, description? }]
 //   - dynamic `optionsCommand`: argv array. The command's stdout is
 //     parsed as JSON when it trims to start with `[`, otherwise as
-//     one option per non-empty newline. Re-runs whenever the popup opens
+//     one option per non-empty newline. Re-runs whenever the panel opens
 //     and via the refresh button.
 //
 // `values` is the persisted selection — always an array of strings.
@@ -33,19 +33,19 @@ Item {
   property string triggerLabel: ""
   property bool showLabel: true
 
-  property color foreground: Color.popups.text
-  property color background: Color.popups.background
-  property color popupBorder: Color.popups.border
+  property color foreground: Color.panels.text
+  property color background: Color.panels.background
+  property color panelBorder: Color.panels.border
   property color accent: Color.accent
-  readonly property var popupBorderSpec: Border.localOrSurfaceSpec("popups", "border", popupBorder, Color.popups.border, Style.normalBorderWidth)
+  readonly property var panelBorderSpec: Border.localOrSurfaceSpec("panels", "border", panelBorder, Color.panels.border, Style.normalBorderWidth)
   property string fontFamily: Style.font.family
   property int rowHeight: Style.spacing.controlHeight
-  property int popupRowHeight: Style.spacing.popupRowHeight
-  property int popupMinHeight: Style.spacing.searchablePopupMinHeight
+  property int panelRowHeight: Style.spacing.panelRowHeight
+  property int panelMinHeight: Style.spacing.searchablePanelMinHeight
 
   property bool hasCursor: false
 
-  readonly property bool popupOpen: popup.opened
+  readonly property bool panelOpen: popup.opened
   function open() { popup.open() }
   function close() { popup.close() }
   function toggle() { popup.opened ? popup.close() : popup.open() }
@@ -261,7 +261,7 @@ Item {
     Text {
       visible: root.showLabel && root.label !== ""
       text: root.label
-      color: Qt.darker(root.foreground, 1.4)
+      color: Style.secondaryText(root.foreground)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true
@@ -304,7 +304,7 @@ Item {
         anchors.leftMargin: trigger.borderLeft + Style.spacing.controlPaddingX
         anchors.rightMargin: trigger.borderRight + Style.spacing.md
         text: root.selectionLabel() || root.triggerLabel || root.noSelectionText
-        color: root.selectionLabel() ? root.foreground : Qt.darker(root.foreground, 1.5)
+        color: root.selectionLabel() ? root.foreground : Style.tertiaryText(root.foreground)
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
         elide: Text.ElideRight
@@ -316,7 +316,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.rightMargin: trigger.borderRight + Style.spacing.controlGap
         text: "󰅀"
-        color: Qt.darker(root.foreground, 1.2)
+        color: Style.secondaryText(root.foreground)
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
       }
@@ -332,7 +332,7 @@ Item {
 
       QQC.Popup {
         id: popup
-        // Reparent to the window's content item so the popup is free of any
+        // Reparent to the window's content item so the panel is free of any
         // clipping ancestor. Position
         // and available height are recomputed on open and any time the
         // trigger's geometry changes, since a binding on mapToItem alone
@@ -343,7 +343,7 @@ Item {
         property real _availableBelow: 0
         readonly property real _windowHeight: parent ? parent.height : 0
         readonly property real _idealContent: resultList.contentHeight + Style.space(50)
-        readonly property real _maxRowsHeight: root.popupRowHeight * 6 + 5 * Style.spacing.labelGap + Style.space(50)
+        readonly property real _maxRowsHeight: root.panelRowHeight * 6 + 5 * Style.spacing.labelGap + Style.space(50)
 
         function reposition() {
           if (!parent) return
@@ -356,14 +356,14 @@ Item {
         x: _anchorX
         y: _anchorY
         width: trigger.width
-        // Clamp to whatever fits below the trigger; don't force popupMinHeight
-        // when there isn't room, otherwise the popup overflows the window.
+        // Clamp to whatever fits below the trigger; don't force panelMinHeight
+        // when there isn't room, otherwise the panel overflows the window.
         implicitHeight: Math.min(_availableBelow, _idealContent, _maxRowsHeight)
         padding: Style.spacing.hairline
-        leftPadding: Border.left(root.popupBorderSpec) + Style.spacing.hairline
-        rightPadding: Border.right(root.popupBorderSpec) + Style.spacing.hairline
-        topPadding: Border.top(root.popupBorderSpec) + Style.spacing.hairline
-        bottomPadding: Border.bottom(root.popupBorderSpec) + Style.spacing.hairline
+        leftPadding: Border.left(root.panelBorderSpec) + Style.spacing.hairline
+        rightPadding: Border.right(root.panelBorderSpec) + Style.spacing.hairline
+        topPadding: Border.top(root.panelBorderSpec) + Style.spacing.hairline
+        bottomPadding: Border.bottom(root.panelBorderSpec) + Style.spacing.hairline
         focus: true
 
         Connections {
@@ -376,8 +376,9 @@ Item {
 
         background: BorderSurface {
           color: root.background
-          borderSpec: root.popupBorderSpec
-          radius: Style.frameCornerRadius
+          borderSpec: root.panelBorderSpec
+          shadow: true
+          radius: Style.cornerRadius
         }
 
         onOpened: {
@@ -395,7 +396,7 @@ Item {
           Item {
             id: searchHeader
             width: parent.width
-            height: root.popupRowHeight + Style.spacing.controlPaddingX
+            height: root.panelRowHeight + Style.spacing.controlPaddingX
 
             Row {
               anchors.fill: parent
@@ -489,7 +490,7 @@ Item {
               anchors.centerIn: parent
               visible: resultList.count === 0
               text: root.loadingOptions ? "Loading…" : (root.optionsError !== "" ? root.optionsError : root.emptyText)
-              color: Qt.darker(root.foreground, 1.6)
+              color: Style.secondaryText(root.foreground)
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
             }
@@ -532,71 +533,61 @@ Item {
                 }
               }
 
-              delegate: Rectangle {
+              delegate: ListItem {
                 required property var modelData
                 required property int index
 
                 readonly property bool selected: root.isSelected(modelData.value)
 
                 width: resultList.width
-                height: Math.max(root.popupRowHeight, rowContent.implicitHeight + Style.spacing.rowPaddingX)
-                color: index === resultList.currentIndex
-                  ? Style.hoverFillFor(root.foreground, root.accent)
-                  : "transparent"
+                height: Math.max(root.panelRowHeight, rowContent.implicitHeight + Style.spacing.rowPaddingX)
+                hasCursor: index === resultList.currentIndex
+                foreground: root.foreground
 
-                Row {
-                  id: rowContent
-                  anchors.left: parent.left
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  anchors.leftMargin: Style.spacing.controlPaddingX
-                  anchors.rightMargin: Style.spacing.controlPaddingX
-                  spacing: Style.spacing.rowGap
+                icon: BorderSurface {
+                  id: checkbox
+                  width: Style.space(16)
+                  height: Style.space(16)
+                  radius: Math.max(2, Style.cornerRadius / 2)
+                  anchors.centerIn: parent
+                  color: selected ? Style.selectedFillFor(root.foreground, root.accent) : "transparent"
+                  borderSpec: selected
+                    ? Border.controlSpec("selected", root.foreground, root.accent)
+                    : Border.controlSpec("normal", root.foreground, root.accent)
 
-                  BorderSurface {
-                    id: checkbox
-                    width: Style.space(16)
-                    height: Style.space(16)
-                    radius: Math.max(2, Style.cornerRadius / 2)
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: selected ? Style.selectedFillFor(root.foreground, root.accent) : "transparent"
-                    borderSpec: selected
-                      ? Border.controlSpec("selected", root.foreground, root.accent)
-                      : Border.controlSpec("normal", root.foreground, root.accent)
-
-                    Text {
-                      anchors.centerIn: parent
-                      visible: selected
-                      text: "✓"
-                      color: Style.selectedStateColor(root.foreground, root.accent)
-                      font.family: root.fontFamily
-                      font.pixelSize: Math.round(checkbox.height * 0.85)
-                      font.bold: true
-                    }
+                  Text {
+                    anchors.centerIn: parent
+                    visible: selected
+                    text: "✓"
+                    color: Style.selectedStateColor(root.foreground, root.accent)
+                    font.family: root.fontFamily
+                    font.pixelSize: Math.round(checkbox.height * 0.85)
+                    font.bold: true
                   }
+                }
 
-                  Column {
-                    width: parent.width - checkbox.width - parent.spacing
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Style.spacing.xxs
+                content: Column {
+                  id: rowContent
+                  width: parent.width
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: Style.spacing.xxs
 
-                    Text {
-                      text: modelData.label
-                      color: index === resultList.currentIndex ? Style.hoverStateColor(root.foreground, root.accent) : root.foreground
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.body
-                      elide: Text.ElideRight
-                      width: parent.width
-                    }
-                    Text {
-                      visible: text !== ""
-                      text: modelData.description
-                      color: Qt.darker(root.foreground, 1.5)
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.caption
-                      elide: Text.ElideRight
-                      width: parent.width
-                    }
+                  Text {
+                    text: modelData.label
+                    color: index === resultList.currentIndex ? Style.hoverStateColor(root.foreground, root.accent) : root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    elide: Text.ElideRight
+                    width: parent.width
+                  }
+                  Text {
+                    visible: text !== ""
+                    text: modelData.description
+                    color: Style.secondaryText(root.foreground)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                    width: parent.width
                   }
                 }
 

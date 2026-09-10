@@ -39,9 +39,21 @@ Panel {
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.tertiaryText(foreground)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property bool showConnections: tailscale.accounts.length > 1 || tailscale.accountsAccessDenied
+  // Selected account hoisted to the top (stable order for the rest).
+  // accountIndex indexes this list, so keyboard nav follows the same order.
+  readonly property var displayAccounts: {
+    var selected = []
+    var rest = []
+    for (var i = 0; i < tailscale.accounts.length; i++) {
+      var account = tailscale.accounts[i]
+      if (account && account.selected === true) selected.push(account)
+      else rest.push(account)
+    }
+    return selected.concat(rest)
+  }
   readonly property bool showPeers: tailscale.active && tailscale.peers.length > 0
   readonly property var recentMullvadRegions: settings.recentMullvadRegions instanceof Array ? settings.recentMullvadRegions : (settings.recentMullvadCountries instanceof Array ? settings.recentMullvadCountries : [])
   readonly property var recentMullvadExitNodes: recentMullvadNodes()
@@ -56,8 +68,6 @@ Panel {
   readonly property color iconColor: tailscale.active ? foreground : dim
   readonly property string toggleHint: tailscale.active ? "Turn Tailscale off" : (tailscale.needsLogin ? "Authorize this device" : "Turn Tailscale on")
   readonly property color barIconColor: tailscale.active ? barForeground : Qt.darker(barForeground, 1.55)
-  readonly property color hoverFill: bar ? Style.hoverFillFor(bar.foreground, Color.accent) : "transparent"
-  readonly property color selectedFill: bar ? Style.selectedFillFor(bar.foreground, Color.accent) : "transparent"
 
   function selectedPeer() {
     if (tailscale.peers.length === 0) return null
@@ -79,7 +89,15 @@ Panel {
     for (var i = 0; i < tailscale.tailnetExitNodes.length; i++) nodes.push(tailscale.tailnetExitNodes[i])
     for (var j = 0; j < recentMullvadExitNodes.length; j++) nodes.push(recentMullvadExitNodes[j])
     if (tailscale.mullvadRegions.length > 0) nodes.push({ id: "mullvad:add", AddMullvad: true, DisplayName: "Choose Mullvad region" })
-    return nodes
+    // The active exit node leads the list (stable order for the rest);
+    // exitNodeIndex indexes this same order, so keyboard nav follows along.
+    var current = []
+    var rest = []
+    for (var k = 0; k < nodes.length; k++) {
+      if (nodes[k] && nodes[k].ExitNode === true) current.push(nodes[k])
+      else rest.push(nodes[k])
+    }
+    return current.concat(rest)
   }
 
   function recentMullvadNodes() {
@@ -130,7 +148,15 @@ Panel {
       var label = (String(node.City || "") + " " + String(node.Country || "")).toLowerCase()
       if (query === "" || label.indexOf(query) !== -1) result.push(node)
     }
-    return result
+    // The active exit-node region leads the list (stable order for the rest);
+    // mullvadRegionIndex indexes this same order.
+    var current = []
+    var rest = []
+    for (var r = 0; r < result.length; r++) {
+      if (result[r] && result[r].ExitNode === true) current.push(result[r])
+      else rest.push(result[r])
+    }
+    return current.concat(rest)
   }
 
   function mullvadRegionTitle(peer) {
@@ -175,8 +201,8 @@ Panel {
   }
 
   function selectedAccount() {
-    if (tailscale.accounts.length === 0) return null
-    return tailscale.accounts[Math.max(0, Math.min(accountIndex, tailscale.accounts.length - 1))]
+    if (displayAccounts.length === 0) return null
+    return displayAccounts[Math.max(0, Math.min(accountIndex, displayAccounts.length - 1))]
   }
 
   function ensureCursor() {
@@ -519,18 +545,16 @@ Panel {
             wrapMode: Text.WordWrap
           }
 
-          CursorSurface {
+          ListItem {
             visible: !tailscale.installed
             width: parent.width
             implicitHeight: missingText.implicitHeight + Style.spacing.rowPaddingX
             foreground: root.foreground
 
-            Text {
+            content: Text {
               id: missingText
-              anchors.left: parent.left
-              anchors.right: parent.right
+              width: parent.width
               anchors.verticalCenter: parent.verticalCenter
-              anchors.margins: Style.space(12)
               text: "Tailscale CLI is not installed or not on PATH."
               color: root.dim
               font.family: root.fontFamily
@@ -561,7 +585,7 @@ Panel {
             }
 
             Repeater {
-              model: tailscale.accounts
+              model: root.displayAccounts
               AccountRow {
                 required property var modelData
                 required property int index
@@ -595,12 +619,27 @@ Panel {
 
               Repeater {
                 model: root.exitNodes
-                ExitNodeRow {
+
+                // Wrapper opens the active-to-rest gap: displayExitNodes hoists
+                // the active exit node to index 0, so the row after it grows to
+                // make that gap read as Style.space(8) total (the Column spacing
+                // already contributes space(6)). Only while an active node leads.
+                delegate: Item {
+                  id: exitNodeSlot
                   required property var modelData
                   required property int index
+                  readonly property bool afterActiveLeader: index === 1 && !!(root.exitNodes[0] && root.exitNodes[0].ExitNode === true)
+
                   width: exitNodeColumn.width
-                  peer: modelData
-                  rowIndex: index
+                  height: exitNodeItem.implicitHeight + (afterActiveLeader ? Style.space(8) - Style.space(6) : 0)
+
+                  ExitNodeRow {
+                    id: exitNodeItem
+                    width: parent.width
+                    anchors.bottom: parent.bottom
+                    peer: exitNodeSlot.modelData
+                    rowIndex: exitNodeSlot.index
+                  }
                 }
               }
 
@@ -663,12 +702,26 @@ Panel {
 
                   Repeater {
                     model: root.filteredMullvadRegions
-                    MullvadRegionRow {
+
+                    // Same wrapper shape as the exit-node list: the active
+                    // region leads, and the following row opens the gap to
+                    // Style.space(8) total.
+                    delegate: Item {
+                      id: regionSlot
                       required property var modelData
                       required property int index
+                      readonly property bool afterActiveLeader: index === 1 && !!(root.filteredMullvadRegions[0] && root.filteredMullvadRegions[0].ExitNode === true)
+
                       width: parent.width
-                      peer: modelData
-                      rowIndex: index
+                      height: regionItem.implicitHeight + (afterActiveLeader ? Style.space(8) - Style.space(6) : 0)
+
+                      MullvadRegionRow {
+                        id: regionItem
+                        width: parent.width
+                        anchors.bottom: parent.bottom
+                        peer: regionSlot.modelData
+                        rowIndex: regionSlot.index
+                      }
                     }
                   }
                 }
@@ -748,13 +801,47 @@ Panel {
     }
   }
 
-  component AuthRow: CursorSurface {
+  component AuthRow: ListItem {
     id: authRow
 
     hasCursor: root.authEnabled && root.cursorActive && root.focusSection === "auth"
     foreground: root.foreground
 
-    implicitHeight: row.implicitHeight + Style.spacing.rowPaddingX
+    implicitHeight: Math.max(authGlyph.implicitHeight, authText.implicitHeight) + Style.spacing.rowPaddingX
+
+    icon: Text {
+      id: authGlyph
+      anchors.centerIn: parent
+      text: "󰒃"
+      color: root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.heading
+    }
+
+    content: ColumnLayout {
+      id: authText
+      width: parent.width
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(1)
+
+      Text {
+        Layout.fillWidth: true
+        text: "Authorize Tailscale operator"
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
+      }
+
+      Text {
+        Layout.fillWidth: true
+        text: "Allow this user to operate this Tailscale profile"
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+    }
 
     MouseArea {
       anchors.fill: parent
@@ -764,51 +851,9 @@ Panel {
       onEntered: root.setAuthCursor()
       onClicked: tailscale.authorizeTailscaleOperator()
     }
-
-    RowLayout {
-      id: row
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(10)
-      spacing: Style.space(8)
-
-      Text {
-        text: "󰒃"
-        color: root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.heading
-        Layout.alignment: Qt.AlignVCenter
-      }
-
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: Style.space(1)
-
-        Text {
-          Layout.fillWidth: true
-          text: "Authorize Tailscale operator"
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
-        }
-
-        Text {
-          Layout.fillWidth: true
-          text: "Allow this user to operate this Tailscale profile"
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
-      }
-
-    }
   }
 
-  component AccountRow: CursorSurface {
+  component AccountRow: ListItem {
     id: accountRow
     property var account: null
     property int rowIndex: 0
@@ -819,49 +864,36 @@ Panel {
     hasCursor: root.cursorActive && root.focusSection === "accounts" && root.accountIndex === rowIndex
     current: selectedAccount
     foreground: root.foreground
-    fill: root.hoverFill
-    currentFill: root.selectedFill
 
-    implicitHeight: accountInner.implicitHeight + Style.spacing.xl
+    implicitHeight: Math.max(accountGlyph.implicitHeight, accountLabel.implicitHeight) + Style.spacing.xl
 
-    Row {
-      id: accountInner
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: accountGlyph
+      anchors.centerIn: parent
+      text: ""
+      color: accountRow.selectedAccount || accountRow.switchingAccount ? root.foreground : root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      opacity: accountRow.switchingAccount ? 0.45 : 1.0
+
+      SequentialAnimation on opacity {
+        running: accountRow.switchingAccount
+        NumberAnimation { to: 1.0; duration: 420; easing.type: Easing.InOutQuad }
+        NumberAnimation { to: 0.45; duration: 420; easing.type: Easing.InOutQuad }
+        loops: Animation.Infinite
+      }
+    }
+
+    content: Text {
+      id: accountLabel
+      width: parent.width
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(8)
-
-      Text {
-        id: accountGlyph
-        text: ""
-        color: accountRow.selectedAccount || accountRow.switchingAccount ? root.foreground : root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        width: Style.space(22)
-        horizontalAlignment: Text.AlignHCenter
-        anchors.verticalCenter: parent.verticalCenter
-        opacity: accountRow.switchingAccount ? 0.45 : 1.0
-
-        SequentialAnimation on opacity {
-          running: accountRow.switchingAccount
-          NumberAnimation { to: 1.0; duration: 420; easing.type: Easing.InOutQuad }
-          NumberAnimation { to: 0.45; duration: 420; easing.type: Easing.InOutQuad }
-          loops: Animation.Infinite
-        }
-      }
-
-      Text {
-        text: accountRow.accountText
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: accountRow.selectedAccount
-        elide: Text.ElideRight
-        width: parent.width - Style.space(22) - Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-      }
+      text: accountRow.accountText
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: accountRow.selectedAccount
+      elide: Text.ElideRight
     }
 
     MouseArea {
@@ -873,7 +905,7 @@ Panel {
     }
   }
 
-  component PeerRow: CursorSurface {
+  component PeerRow: ListItem {
     id: peerRow
     property var peer: null
     property int rowIndex: 0
@@ -928,58 +960,50 @@ Panel {
       copyOption(copyOptions[copyIndex].kind)
     }
 
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.LeftButton
-      hoverEnabled: true
-      cursorShape: Qt.ArrowCursor
-      onContainsMouseChanged: if (containsMouse) root.setPeerCursor(peerRow.rowIndex)
+    icon: Text {
+      anchors.centerIn: parent
+      text: tailscale.osIcon(peer ? peer.OS : "")
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.icon
     }
 
-    RowLayout {
-      anchors.left: parent.left
-      anchors.right: parent.right
+    content: ColumnLayout {
+      id: peerContent
+      width: parent.width
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(8)
-      spacing: Style.space(8)
+      spacing: Style.space(1)
 
       Text {
-        text: tailscale.osIcon(peer ? peer.OS : "")
+        Layout.fillWidth: true
+        text: peerRow.peerName
         color: root.foreground
         font.family: root.fontFamily
-        font.pixelSize: Style.font.icon
-        Layout.alignment: Qt.AlignVCenter
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
       }
 
-      ColumnLayout {
-        id: peerContent
+      Text {
         Layout.fillWidth: true
-        spacing: Style.space(1)
-
-        Text {
-          Layout.fillWidth: true
-          text: peerRow.peerName
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
+        text: {
+          var parts = []
+          if (peerRow.peerIp !== "") parts.push(peerRow.peerIp)
+          if (peerRow.peerDns !== "") parts.push(peerRow.peerDns)
+          return parts.join(" · ")
         }
-
-        Text {
-          Layout.fillWidth: true
-          text: {
-            var parts = []
-            if (peerRow.peerIp !== "") parts.push(peerRow.peerIp)
-            if (peerRow.peerDns !== "") parts.push(peerRow.peerDns)
-            return parts.join(" · ")
-          }
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
       }
+    }
+
+    // Both trailing controls hug the end band as one self-sized Row;
+    // the copy menu stays parented to it so it still opens off the
+    // copy button.
+    endIcon: Row {
+      anchors.centerIn: parent
+      spacing: Style.space(8)
 
       PanelActionButton {
         id: sendButton
@@ -988,7 +1012,6 @@ Panel {
         tooltipText: "Send files"
         foreground: root.foreground
         fontFamily: root.fontFamily
-        Layout.alignment: Qt.AlignVCenter
         onClicked: root.sendPeerFile(peerRow.peer)
       }
 
@@ -998,7 +1021,6 @@ Panel {
         foreground: root.foreground
         fontFamily: root.fontFamily
         enabled: peerRow.peerIp !== "" || peerRow.peerName !== "" || peerRow.peerDns !== "" || peerRow.peerIpv6 !== ""
-        Layout.alignment: Qt.AlignVCenter
         onClicked: peerRow.openCopyMenu()
       }
 
@@ -1044,6 +1066,7 @@ Panel {
         background: BorderSurface {
           color: Color.background
           borderSpec: Border.flat(root.dim, 1)
+          shadow: true
           radius: Style.frameCornerRadius
         }
 
@@ -1069,9 +1092,17 @@ Panel {
         }
       }
     }
+
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.LeftButton
+      hoverEnabled: true
+      cursorShape: Qt.ArrowCursor
+      onContainsMouseChanged: if (containsMouse) root.setPeerCursor(peerRow.rowIndex)
+    }
   }
 
-  component CopyChoice: CursorSurface {
+  component CopyChoice: ListItem {
     id: copyChoice
     signal chosen()
     signal hovered()
@@ -1084,6 +1115,24 @@ Panel {
     implicitHeight: Style.space(48)
     radius: 0
 
+    content: Text {
+      width: parent.width
+      anchors.verticalCenter: parent.verticalCenter
+      text: copyChoice.label
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      elide: Text.ElideRight
+    }
+
+    endIcon: Text {
+      anchors.centerIn: parent
+      text: "󰆏"
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.icon
+    }
+
     MouseArea {
       anchors.fill: parent
       hoverEnabled: true
@@ -1091,33 +1140,9 @@ Panel {
       onEntered: copyChoice.hovered()
       onClicked: copyChoice.chosen()
     }
-
-    RowLayout {
-      anchors.fill: parent
-      anchors.leftMargin: Style.space(12)
-      anchors.rightMargin: Style.space(12)
-      spacing: Style.space(10)
-
-      Text {
-        Layout.fillWidth: true
-        text: copyChoice.label
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        elide: Text.ElideRight
-      }
-
-      Text {
-        text: "󰆏"
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.icon
-        Layout.alignment: Qt.AlignVCenter
-      }
-    }
   }
 
-  component ExitNodeRow: CursorSurface {
+  component ExitNodeRow: ListItem {
     id: exitNodeRow
     property var peer: null
     property int rowIndex: 0
@@ -1130,51 +1155,38 @@ Panel {
     hasCursor: root.cursorActive && root.focusSection === "exitNodes" && root.exitNodeIndex === rowIndex
     current: activeExitNode || settingExitNode || (addMullvad && root.mullvadPickerOpen)
     foreground: root.foreground
-    fill: root.hoverFill
-    currentFill: root.selectedFill
 
-    implicitHeight: exitNodeInner.implicitHeight + Style.spacing.xl
+    implicitHeight: Math.max(exitNodeGlyph.implicitHeight, exitNodeLabel.implicitHeight) + Style.spacing.xl
 
-    Row {
-      id: exitNodeInner
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: exitNodeGlyph
+      anchors.centerIn: parent
+      text: exitNodeRow.addMullvad ? "+" : (peer && peer.Mullvad === true ? "󰖂" : "󱇢")
+      color: exitNodeRow.activeExitNode || exitNodeRow.settingExitNode || exitNodeRow.addMullvad ? root.foreground : root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+
+      NumberAnimation on rotation {
+        running: exitNodeRow.settingExitNode
+        from: 0
+        to: 360
+        duration: 900
+        loops: Animation.Infinite
+      }
+
+      onRotationChanged: if (!exitNodeRow.settingExitNode && rotation !== 0) rotation = 0
+    }
+
+    content: Text {
+      id: exitNodeLabel
+      width: parent.width
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(8)
-
-      Text {
-        id: exitNodeGlyph
-        text: exitNodeRow.addMullvad ? "+" : (peer && peer.Mullvad === true ? "󰖂" : "󱇢")
-        color: exitNodeRow.activeExitNode || exitNodeRow.settingExitNode || exitNodeRow.addMullvad ? root.foreground : root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        width: Style.space(22)
-        horizontalAlignment: Text.AlignHCenter
-        anchors.verticalCenter: parent.verticalCenter
-
-        NumberAnimation on rotation {
-          running: exitNodeRow.settingExitNode
-          from: 0
-          to: 360
-          duration: 900
-          loops: Animation.Infinite
-        }
-
-        onRotationChanged: if (!exitNodeRow.settingExitNode && rotation !== 0) rotation = 0
-      }
-
-      Text {
-        text: exitNodeRow.peerName
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: exitNodeRow.activeExitNode
-        elide: Text.ElideRight
-        width: parent.width - Style.space(22) - Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-      }
+      text: exitNodeRow.peerName
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: exitNodeRow.activeExitNode
+      elide: Text.ElideRight
     }
 
     MouseArea {
@@ -1193,7 +1205,7 @@ Panel {
     }
   }
 
-  component MullvadRegionRow: CursorSurface {
+  component MullvadRegionRow: ListItem {
     id: regionRow
 
     property var peer: null
@@ -1206,54 +1218,42 @@ Panel {
     readonly property string actionTooltip: activeExitNode ? "Disconnect" : "Connect"
 
     foreground: root.foreground
-    fill: root.hoverFill
-    currentFill: root.selectedFill
     current: activeExitNode || settingExitNode || selectedRegion
-    implicitHeight: row.implicitHeight + Style.spacing.lg
+    implicitHeight: Math.max(regionGlyph.implicitHeight, regionText.implicitHeight) + Style.spacing.lg
 
-    Row {
-      id: row
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: regionGlyph
+      anchors.centerIn: parent
+      text: "󰖂"
+      color: regionRow.current ? root.foreground : root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.body
+    }
+
+    content: Column {
+      id: regionText
+      width: parent.width
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(8)
+      spacing: Style.space(1)
 
       Text {
-        text: "󰖂"
-        color: regionRow.current ? root.foreground : root.dim
+        width: parent.width
+        text: regionRow.regionName
+        color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
-        width: Style.space(22)
-        horizontalAlignment: Text.AlignHCenter
-        anchors.verticalCenter: parent.verticalCenter
+        font.bold: regionRow.activeExitNode
+        elide: Text.ElideRight
       }
 
-      Column {
-        width: parent.width - Style.space(30)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(1)
-
-        Text {
-          width: parent.width
-          text: regionRow.regionName
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: regionRow.activeExitNode
-          elide: Text.ElideRight
-        }
-
-        Text {
-          width: parent.width
-          text: regionRow.regionDetail
-          visible: text !== ""
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+      Text {
+        width: parent.width
+        text: regionRow.regionDetail
+        visible: text !== ""
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
       }
     }
 

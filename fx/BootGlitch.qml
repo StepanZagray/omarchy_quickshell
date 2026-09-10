@@ -1,16 +1,17 @@
 import QtQuick
-import "PopupResolution.js" as PopupResolution
-import "PopupMorph.js" as PopupMorph
+import "PanelResolution.js" as PanelResolution
+import "PanelMorph.js" as PanelMorph
+import qs.Commons
 
-// Glitch pass for popup open and close. It keeps the hover glitch's normalized
-// 18-step linear beat, compressed into the popup's native open/close durations.
+// Glitch pass for panel open and close. It keeps the hover glitch's normalized
+// 18-step linear beat, compressed into the panel's native open/close durations.
 //
-// A popup is made of two layer-shell surfaces: frame-attached ones get their
+// A panel is made of two layer-shell surfaces: frame-attached ones get their
 // background from FrameBorder's pocket (omarchy-shell-visual) and only their
 // glyphs from CardWindow (omarchy-card); free-standing ones draw both in
 // CardWindow. A shader cannot sample across wl_surfaces, so this is a pure
 // overlay with no source texture — which lets whichever surface actually owns
-// the popup's background host it, and only that one.
+// the panel's background host it, and only that one.
 //
 // Declared before the host's content so the cells sit underneath it, same as
 // bar/Glitch.qml.
@@ -24,7 +25,7 @@ Item {
     // an item-space grid would swim sideways as the item resizes.
     property real originX: 0
     property real originY: 0
-    // Scale applied by the popup parent. Shader coordinates are converted back
+    // Scale applied by the panel parent. Shader coordinates are converted back
     // to physical screen space so the overlay lattice does not shrink with it.
     property real visualScale: 1
 
@@ -32,12 +33,24 @@ Item {
     property real cornerPower: 4
     property real strength: 0.35
     property real density: 0.14
-    property real split: 0.30
+    property real split: 0.55
     property size cell: Qt.size(5, 4)
+    // Construction palette for the lit cells, in the same spirit as
+    // IndicatorLine's section palette but proportioned for a panel: the two
+    // accents split every cell between them, with no light or ink entry.
+    // Shares are consumed in order and must leave no remainder, or the leftover
+    // cells burn in `theme.ink`. `accent2` deliberately reads from
+    // `theme.accent` so a host that supplies its own accent still drives it.
+    property color accent1: Color.accent1
+    property color accent2: fx.theme.accent
+    property color light: "#ffffff"
+    property real lightShare: 0
+    property real accent1Share: 0.40
+    property real accent2Share: 0.60
     // Defaults to this pass's own linear transition progress. Hosts with a
     // shared ContentGlitch controller bind this property to the controller's
     // value so both passes sample the exact same blocks on every frame.
-    property real resolutionPixels: PopupResolution.pixelsAt(fx.quality)
+    property real resolutionPixels: PanelResolution.pixelsAt(fx.quality)
     readonly property size resolvedCell: Qt.size(
         Math.max(1, resolutionPixels), Math.max(1, resolutionPixels))
 
@@ -46,7 +59,7 @@ Item {
     readonly property int closeDuration: Math.round(fx.openDuration * fx.closeDurationFactor)
     property int currentDuration: openDuration
 
-    // `quality` is raw linear popup progress: 0 = closed, 1 = open. The shared
+    // `quality` is raw linear panel progress: 0 = closed, 1 = open. The shared
     // helper turns it into the ease-in quality / pixel curve.
     property real quality: 1
     property real phase: 1
@@ -59,8 +72,8 @@ Item {
     property real morphProgress: 1
     property vector4d morphFromRect: Qt.vector4d(0, 0, 0, 0)
     property vector4d morphToRect: Qt.vector4d(0, 0, 0, 0)
-    property real morphInset: PopupMorph.effectInset()
-    property real morphOutset: PopupMorph.effectOutset()
+    property real morphInset: PanelMorph.effectInset()
+    property real morphOutset: PanelMorph.effectOutset()
     readonly property bool active: qualityOpenAnim.running
         || qualityCloseAnim.running || phaseAnim.running
 
@@ -114,7 +127,7 @@ Item {
         visible: fx.active || fx.externallyActive
         fragmentShader: "shaders/bootGlitch.frag.qsb"
 
-        property real uQuality: PopupResolution.qualityAt(fx.quality)
+        property real uQuality: PanelResolution.qualityAt(fx.quality)
         property real uTime: fx.phase * fx.currentDuration / 1000
         property real uSeed: fx.seed
         property real uVisualScale: fx.visualScale
@@ -131,17 +144,22 @@ Item {
         property real uDensity: fx.density
         property real uAlpha: fx.strength
         property color uInk: fx.theme.ink
-        property color uAccent: fx.theme.accent
+        property color uAccent: fx.accent2
+        property color uAccent1: fx.accent1
+        property color uLight: fx.light
+        property real uLightShare: fx.lightShare
+        property real uAccent1Share: fx.accent1Share
+        property real uAccent2Share: fx.accent2Share
         property real uMorphEnabled: fx.morphMaskEnabled ? 1 : 0
         property real uMorphProgress: fx.morphProgress
-        property real uMorphRemovalActive: PopupMorph.removalEffectActive(fx.morphProgress) ? 1 : 0
+        property real uMorphRemovalActive: PanelMorph.removalEffectActive(fx.morphProgress) ? 1 : 0
         property vector4d uMorphFrom: fx.morphFromRect
         property vector4d uMorphTo: fx.morphToRect
         property real uMorphInset: fx.morphInset
         property real uMorphOutset: fx.morphOutset
     }
 
-    // Linear raw progress lets PopupResolution apply the same ease-in curve
+    // Linear raw progress lets PanelResolution apply the same ease-in curve
     // as ContentGlitch. Close traverses the same function backwards.
     NumberAnimation {
         id: qualityOpenAnim

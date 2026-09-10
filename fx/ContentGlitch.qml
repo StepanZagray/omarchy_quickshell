@@ -1,7 +1,7 @@
 import QtQuick
-import "PopupMorph.js" as PopupMorph
+import "PanelMorph.js" as PanelMorph
 
-// Source-only popup reveal. Free-standing surfaces construct centre-out;
+// Source-only panel reveal. Free-standing surfaces construct centre-out;
 // frame-attached surfaces use the same binary sections travelling along
 // `direction` so open/close keep their established sweep.
 ShaderEffect {
@@ -29,9 +29,9 @@ ShaderEffect {
     property real seed: 0
     property real splitStrength: 0.18
     property real splitPixels: 1.25
-    // Per-host tear controls. Defaults preserve the popup treatment; compact
+    // Per-host tear controls. Defaults preserve the panel treatment; compact
     // components can opt into denser, shorter, explicitly sized tears without
-    // changing popup/panel rendering.
+    // changing panel/panel rendering.
     property real tearFrequency: 0.22
     property real tearPixels: -1
     property real tearStripPixels: 5
@@ -42,7 +42,7 @@ ShaderEffect {
     // Optional transition-only section palette. Shares describe the initial
     // light/accent allocation; the remainder starts in the source accent. Each
     // section resolves independently to the source accent as it ages.
-    // Transparent/zero defaults leave existing popup hosts unchanged.
+    // Transparent/zero defaults leave existing panel hosts unchanged.
     property color glitchAccent: "transparent"
     property real glitchAccentStrength: 0
     property color glitchLight: "transparent"
@@ -50,14 +50,14 @@ ShaderEffect {
     property real glitchAccentShare: 0
     property real glitchResolveStart: 0.18
     property real glitchResolveEnd: 0.72
-    // Exact source-sampling block size supplied by PopupGlitchTransition.
+    // Exact source-sampling block size supplied by PanelGlitchTransition.
     property real resolutionPixels: 1
-    // Parent popup scale. The shader compensates source-pixel distances so
+    // Parent panel scale. The shader compensates source-pixel distances so
     // blocks, tears, and channel separation retain their screen-space size.
     property real visualScale: 1
     property real fadeWidth: 0.16
     property real steps: 18
-    // Final output clip. Free-standing popup hosts pass their shared outer
+    // Final output clip. Free-standing panel hosts pass their shared outer
     // squircle here so displaced samples cannot square off its corners.
     property real corner: 0
     property real cornerPower: 4
@@ -69,8 +69,8 @@ ShaderEffect {
     property vector4d morphFromRect: Qt.vector4d(0, 0, 0, 0)
     property vector4d morphToRect: Qt.vector4d(0, 0, 0, 0)
     property vector4d morphEffectRect: Qt.vector4d(0, 0, 0, 0)
-    property real morphInset: PopupMorph.effectInset()
-    property real morphOutset: PopupMorph.effectOutset()
+    property real morphInset: PanelMorph.effectInset()
+    property real morphOutset: PanelMorph.effectOutset()
     // Frozen closing snapshots draw only the disappearing delta; live content
     // leaves this false so retained pixels pass through untouched.
     property bool morphDiscardStable: false
@@ -105,7 +105,7 @@ ShaderEffect {
     property real uGlitchResolveStart: fx.glitchResolveStart
     property real uGlitchResolveEnd: fx.glitchResolveEnd
     property real uMorphEnabled: fx.morphMaskEnabled ? 1 : 0
-    property real uMorphRemovalActive: PopupMorph.removalEffectActive(fx.progress) ? 1 : 0
+    property real uMorphRemovalActive: PanelMorph.removalEffectActive(fx.progress) ? 1 : 0
     property vector2d uMorphOrigin: fx.morphOrigin
     property vector4d uMorphFrom: fx.morphFromRect
     property vector4d uMorphTo: fx.morphToRect

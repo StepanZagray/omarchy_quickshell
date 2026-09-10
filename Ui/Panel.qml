@@ -2,8 +2,8 @@ import QtQuick
 import Quickshell.Io
 import qs.Commons
 
-// Base item for plugin popup widgets. Many first-party plugins expose a bar
-// button plus a popup from one QML entry point; this base owns the shared
+// Base item for plugin panel widgets. Many first-party plugins expose a bar
+// button plus a panel from one QML entry point; this base owns the shared
 // IPC-backed open/close lifecycle while implementations own button behavior,
 // keyboard navigation, and content.
 Item {

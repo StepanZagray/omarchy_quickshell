@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
+import QtQuick.Effects
 import qs.Commons
 import qs.Ui
 import "MenuModel.js" as MenuModel
@@ -112,8 +113,6 @@ Item {
   property color selectedText: Color.menu.selectedText
   property color selectedBorder: Color.menu.selectedBorder
   property var selectedBorderSpec: Border.surfaceSpec("menu", "selected-border", selectedBorder, 0)
-  readonly property real rowReservedBorderLeft: Border.left(selectedBorderSpec)
-  readonly property real rowReservedBorderRight: Border.right(selectedBorderSpec)
   readonly property int frameCornerRadius: shell ? shell.frameCornerRadius : Style.frameCornerRadius
   readonly property int contentCornerRadius: shell ? shell.contentCornerRadius : Style.contentCornerRadius
   // Compatibility for the menu's existing internal content surfaces.
@@ -123,9 +122,10 @@ Item {
   property int contentSpacing: Style.space(8)
   property int baseRowHeight: Math.max(Style.space(50), Style.font.body + Style.spacing.rowPaddingX * 2)
   property int detailRowHeight: Math.max(Style.space(58), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
-  // How much of the first hidden row stays visible at the fold — enough to
-  // read as a cut-off row rather than a bottom border.
+  // Keep the neighbouring row under the edge fade when keyboard navigation
+  // scrolls the list, so the selected row itself remains fully legible.
   property int rowPeek: Math.round(baseRowHeight * 0.55)
+  property int scrollFadeHeight: Style.space(28)
   property int rowSpacing: Style.spacing.xs
   property int dividerHeight: Style.space(17)
   property bool searchDivider: false
@@ -196,21 +196,12 @@ Item {
     return Math.max(0, Math.min(available, cappedCardRows))
   }
 
-  // When every row fits, the list gets its full height. When they don't,
-  // the card must end mid-row: a clipped row is what tells the eye there is
-  // more below the fold, so never come out even on a row boundary.
-  function foldedListHeight(totals, available) {
+  // Short lists hug their content. Overflowing lists consume the complete
+  // vertical budget; the opacity fade now carries the continuation cue.
+  function fittedListHeight(totals, available) {
     var count = totals.length
     if (count === 0) return root.baseRowHeight
-    if (totals[count - 1] <= available) return totals[count - 1]
-
-    var peek = root.rowPeek
-    var full = 0
-    while (full < count && totals[full] <= available) full++
-    while (full > 1 && totals[full - 1] + root.rowSpacing + peek > available) full--
-    if (full < 1) return Math.max(available, root.baseRowHeight)
-
-    return totals[full - 1] + root.rowSpacing + peek
+    return Math.min(totals[count - 1], available)
   }
 
   function rowListHeight(_serial, _count, _filter, _divider) {
@@ -229,7 +220,7 @@ Item {
       totals.push(total)
     }
 
-    return foldedListHeight(totals, availableRowsHeight())
+    return fittedListHeight(totals, availableRowsHeight())
   }
 
   function dmenuRowListHeight(_serial, _count, _filter) {
@@ -247,7 +238,7 @@ Item {
       totals.push(total)
     }
 
-    return foldedListHeight(totals, available)
+    return fittedListHeight(totals, available)
   }
 
   function item(id) {
@@ -566,7 +557,7 @@ Item {
       displayModel.append({
         itemId: "dmenu." + i,
         kind: "dmenu",
-        icon: icon,
+        glyph: icon,
         iconFont: "",
         appIcon: "",
         appId: "",
@@ -1089,6 +1080,16 @@ Item {
       onClicked: root.cancel()
     }
 
+    // A sibling rather than the card's own `shadow`, because the card is
+    // layered for the construction glitch and a layer clips to item bounds —
+    // the tail would be cut off at the card edge.
+    CardShadow {
+      anchors.fill: card
+      radius: card.radius
+      inset: card.paintInset
+      open: root.revealRequested
+    }
+
     BorderSurface {
       id: card
       width: root.cardWidth
@@ -1098,6 +1099,9 @@ Item {
       y: panel.effectiveCardTop
       color: root.background
       borderSpec: root.borderSpec
+      // Shadow stays a sibling above (the layer below would clip its tail), but
+      // the border fade is a colour, so the card can own it.
+      chromeOpen: root.revealRequested
       padding: root.contentMargin
       layer.enabled: menuTransition.layerRequired
       layer.smooth: false
@@ -1204,7 +1208,9 @@ Item {
         anchors.fill: parent
         anchors.topMargin: card.contentTopInset
         anchors.rightMargin: card.contentRightInset
-        anchors.bottomMargin: card.contentBottomInset
+        // Let the list use the former bottom padding as fading runway. Header
+        // and horizontal content keep their normal insets.
+        anchors.bottomMargin: 0
         anchors.leftMargin: card.contentLeftInset
         spacing: root.contentSpacing
 
@@ -1219,8 +1225,7 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: root.filterText || (root.dmenuActive ? (root.dmenuPrompt + "…") : ((root.item(root.activeMenu) ? (root.item(root.activeMenu).title || root.item(root.activeMenu).label) : "Go") + "…"))
-            color: root.foreground
-            opacity: root.filterText ? 1 : 0.58
+            color: root.filterText ? root.foreground : Style.secondaryText(root.foreground)
             font.family: root.fontFamily
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
@@ -1241,6 +1246,23 @@ Item {
             clip: true
             spacing: root.rowSpacing
             boundsBehavior: Flickable.StopAtBounds
+            layer.enabled: true
+            layer.effect: MultiEffect {
+              maskEnabled: true
+              maskSource: listFadeMaskTexture
+              // Together these preserve the mask's 0..1 alpha ramp instead
+              // of turning every non-zero mask pixel fully opaque.
+              maskThresholdMin: 0.5
+              maskSpreadAtMin: 1
+            }
+
+            readonly property real fadeExtent: Math.min(root.scrollFadeHeight, height / 2)
+            readonly property real hiddenAbove: Math.max(0, contentY - originY)
+            readonly property real hiddenBelow: Math.max(0, originY + contentHeight - height - contentY)
+            readonly property real topFadeStrength: fadeExtent > 0
+              ? Math.min(1, hiddenAbove / fadeExtent) : 0
+            readonly property real bottomFadeStrength: fadeExtent > 0
+              ? Math.min(1, hiddenBelow / fadeExtent) : 0
 
             section.property: "section"
             section.criteria: ViewSection.FullString
@@ -1262,12 +1284,12 @@ Item {
               }
             }
 
-            delegate: BorderSurface {
+            delegate: ListItem {
               id: row
               required property int index
               required property string itemId
               required property string kind
-              required property string icon
+              required property string glyph
               required property string iconFont
               required property string appIcon
               required property string appId
@@ -1278,65 +1300,50 @@ Item {
               required property string action
               required property int childCount
 
-              readonly property bool hasCursor: root.cursorActive && row.index === root.selectedIndex
               readonly property bool isApp: row.kind === "app"
-              readonly property bool hasIcon: row.icon.length > 0 || row.isApp
+              readonly property bool hasIcon: row.glyph.length > 0 || row.isApp
 
               width: ListView.view.width
+              // The launcher/menu is the shell's large list: a row here is a
+              // primary target, not a settings line.
+              size: "large"
               height: root.rowHeightForDetail(row.detail)
               radius: root.cornerRadius
-              color: row.hasCursor ? root.selectedBackground : "transparent"
-              borderSpec: row.hasCursor ? root.selectedBorderSpec : Border.none()
+              hasCursor: root.cursorActive && row.index === root.selectedIndex
+              foreground: root.foreground
+              iconVisible: row.hasIcon
 
-              Rectangle {
-                visible: false
-                width: Style.space(4)
-                height: parent.height - Style.space(18)
-                radius: Math.min(root.cornerRadius, Style.space(4))
-                color: root.selectedBackground
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-              }
+              icon: [
+                Text {
+                  id: iconText
+                  visible: row.hasIcon && !row.isApp
+                  text: row.glyph
+                  color: row.contentColor
+                  font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
+                  font.pixelSize: row.iconFontSize
+                  horizontalAlignment: Text.AlignHCenter
+                  verticalAlignment: Text.AlignVCenter
+                  anchors.centerIn: parent
+                },
+                Image {
+                  id: appIconImage
+                  visible: row.isApp
+                  width: row.iconFontSize
+                  height: row.iconFontSize
+                  fillMode: Image.PreserveAspectFit
+                  // Decode at physical pixels — a logical-size decode leaves
+                  // PNG icons upscaled and blurry on HiDPI displays.
+                  sourceSize.width: width * Screen.devicePixelRatio
+                  sourceSize.height: height * Screen.devicePixelRatio
+                  source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
+                  asynchronous: true
+                  anchors.centerIn: parent
+                }
+              ]
 
-              Text {
-                id: iconText
-                visible: row.hasIcon && !row.isApp
-                text: row.icon
-                color: row.hasCursor ? root.selectedText : root.foreground
-                font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
-                font.pixelSize: Style.font.iconLarge
-                width: Style.space(36)
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8)
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
-              }
-
-              Image {
-                id: appIconImage
-                visible: row.isApp
-                width: Style.font.iconLarge
-                height: Style.font.iconLarge
-                fillMode: Image.PreserveAspectFit
-                // Decode at physical pixels — a logical-size decode leaves
-                // PNG icons upscaled and blurry on HiDPI displays.
-                sourceSize.width: width * Screen.devicePixelRatio
-                sourceSize.height: height * Screen.devicePixelRatio
-                source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
-                asynchronous: true
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8) + (Style.space(36) - width) / 2
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
-              }
-
-              Column {
+              content: Column {
                 id: contentColumn
-                anchors.left: row.hasIcon ? iconText.right : parent.left
-                anchors.leftMargin: row.hasIcon ? Style.space(6) : root.rowReservedBorderLeft + Style.space(18)
-                anchors.right: trail.left
-                anchors.rightMargin: Style.space(6)
+                width: parent.width
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.space(3)
 
@@ -1344,9 +1351,9 @@ Item {
                   id: labelText
                   width: parent.width
                   text: row.label
-                  color: row.hasCursor ? root.selectedText : root.foreground
+                  color: row.contentColor
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.heading
+                  font.pixelSize: row.labelFontSize
                   font.weight: Font.Medium
                   elide: Text.ElideRight
                 }
@@ -1355,27 +1362,23 @@ Item {
                   width: parent.width
                   text: row.detail
                   visible: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
-                  color: root.foreground
-                  opacity: 0.52
+                  color: Style.secondaryText(root.foreground)
                   font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
+                  font.pixelSize: row.detailFontSize
                   elide: Text.ElideRight
                 }
               }
 
-              Row {
+              endIcon: Row {
                 id: trail
                 width: Style.space(14)
-                anchors.right: parent.right
-                anchors.rightMargin: root.rowReservedBorderRight + Style.space(8)
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
+                anchors.centerIn: parent
                 spacing: 0
 
                 Text {
                   visible: false
                   text: row.childCount
-                  color: root.foreground
-                  opacity: 0.45
+                  color: Style.tertiaryText(root.foreground)
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body
                   anchors.verticalCenter: parent.verticalCenter
@@ -1383,7 +1386,7 @@ Item {
 
                 Text {
                   text: row.kind === "menu" || row.kind === "link" ? "›" : ""
-                  color: row.hasCursor ? root.selectedText : root.foreground
+                  color: row.contentColor
                   opacity: row.kind === "menu" || row.kind === "link" ? 0.36 : 0
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.heading
@@ -1413,40 +1416,43 @@ Item {
             }
           }
 
-          // Scroll scrims. The clipped row already marks the fold at rest;
-          // these keep both edges honest once the list has been scrolled,
-          // when content hides above the card top as well as below. Strength
-          // tracks the distance still hidden past each edge rather than
-          // animating on a clock, so a programmatic jump — wrapping from the
-          // last row back to the first — lands with the fade already applied.
+          // Alpha-only scroll mask: rows genuinely fade away instead of being
+          // covered by a background-coloured scrim. Edge strength follows the
+          // amount of hidden content, so the first and last rows remain solid
+          // when the corresponding edge has been reached.
           Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: Math.min(Style.space(28), parent.height / 2)
-            visible: opacity > 0
-            opacity: resultList.contentHeight > resultList.height
-              ? Math.max(0, Math.min(1, (resultList.contentY - resultList.originY) / height))
-              : 0
+            id: listFadeMask
+
+            anchors.fill: parent
             gradient: Gradient {
-              GradientStop { position: 0; color: root.background }
-              GradientStop { position: 1; color: Util.alpha(root.background, 0) }
+              orientation: Gradient.Vertical
+              GradientStop {
+                position: 0
+                color: Qt.rgba(1, 1, 1, 1 - resultList.topFadeStrength)
+              }
+              GradientStop {
+                position: resultList.height > 0 ? resultList.fadeExtent / resultList.height : 0
+                color: "white"
+              }
+              GradientStop {
+                position: resultList.height > 0 ? 1 - resultList.fadeExtent / resultList.height : 1
+                color: "white"
+              }
+              GradientStop {
+                position: 1
+                color: Qt.rgba(1, 1, 1, 1 - resultList.bottomFadeStrength)
+              }
             }
           }
 
-          Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: Math.min(Style.space(28), parent.height / 2)
-            visible: opacity > 0
-            opacity: resultList.contentHeight > resultList.height
-              ? Math.max(0, Math.min(1, (resultList.originY + resultList.contentHeight - resultList.height - resultList.contentY) / height))
-              : 0
-            gradient: Gradient {
-              GradientStop { position: 0; color: Util.alpha(root.background, 0) }
-              GradientStop { position: 1; color: root.background }
-            }
+          ShaderEffectSource {
+            id: listFadeMaskTexture
+
+            anchors.fill: listFadeMask
+            sourceItem: listFadeMask
+            live: true
+            hideSource: true
+            visible: false
           }
 
           Column {
@@ -1466,8 +1472,7 @@ Item {
 
             Text {
               text: root.filterText ? "No matches for “" + root.filterText + "”" : "Nothing here yet"
-              color: root.foreground
-              opacity: 0.7
+              color: Style.secondaryText(root.foreground)
               font.family: root.fontFamily
               font.pixelSize: Style.font.title
               horizontalAlignment: Text.AlignHCenter
@@ -1484,7 +1489,7 @@ Item {
     }
   }
 
-  PopupGlitchTransition {
+  PanelGlitchTransition {
     id: menuTransition
     duration: root.visualTheme.animationDuration
     closeDurationFactor: 1

@@ -17,11 +17,11 @@ Panel {
   readonly property var barIdentity: hostWidget || root
   readonly property var options: hostWidget ? hostWidget.layoutOptions : []
   readonly property int activeIndex: hostWidget ? hostWidget.activeLayoutIndex : 0
-  readonly property string activeLabel: hostWidget ? hostWidget.layoutLabel : ""
   readonly property color foreground: bar ? bar.barForeground : Color.foreground
-  readonly property color accent: bar && bar.shell ? bar.shell.chromeTheme.accent2 : Color.accent2
-  readonly property color dim: Qt.darker(foreground, 1.4)
+  readonly property color accent1: bar && bar.shell ? bar.shell.chromeTheme.accent1 : Color.accent1
+  readonly property color accent2: bar && bar.shell ? bar.shell.chromeTheme.accent2 : Color.accent2
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property real rowGlowSpill: Style.borderGlow.spill
 
   moduleName: "omarchy.keyboard-layout"
   ipcTarget: "omarchy.keyboard-layout"
@@ -64,15 +64,18 @@ Panel {
 
   function scrollCursorIntoView() {
     if (!cursorActive) return
-    const row = layoutRepeater.itemAt(cursorIndex)
+    const row = panelColumn.itemAt(cursorIndex)
     if (!row) return
 
-    const rowTop = layoutList.y + row.y
-    const rowBottom = rowTop + row.height
+    const rowGlowSpill = root.rowGlowSpill
+    const rowPosition = row.mapToItem(panelFlick.contentItem, 0, 0)
+    const rowTop = rowPosition.y - rowGlowSpill
+    const rowBottom = rowPosition.y + row.height + rowGlowSpill
+    const maxContentY = Math.max(0, panelFlick.contentHeight - panelFlick.height)
     if (rowTop < panelFlick.contentY)
-      panelFlick.contentY = rowTop
+      panelFlick.contentY = Math.max(0, rowTop)
     else if (rowBottom > panelFlick.contentY + panelFlick.height)
-      panelFlick.contentY = Math.min(panelFlick.contentHeight - panelFlick.height, rowBottom - panelFlick.height)
+      panelFlick.contentY = Math.min(maxContentY, rowBottom - panelFlick.height)
   }
 
   function open() {
@@ -92,6 +95,7 @@ Panel {
   onActiveIndexChanged: if (!cursorActive) cursorIndex = normalizedIndex(activeIndex)
   onOptionsChanged: cursorIndex = normalizedIndex(cursorIndex)
   onCursorIndexChanged: Qt.callLater(scrollCursorIntoView)
+  onCursorActiveChanged: if (cursorActive) Qt.callLater(scrollCursorIntoView)
 
   KeyboardPanel {
     id: panel
@@ -124,98 +128,30 @@ Panel {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
         ScrollBar.vertical: ScrollBar {
+          id: panelScrollBar
+
           policy: panelFlick.contentHeight > panelFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         }
 
-        Column {
+        KeyboardLanguageContent {
           id: panelColumn
 
           width: panelFlick.width
-          spacing: Style.space(14)
-
-          PanelHero {
-            width: parent.width
-            title: "Keyboard language"
-            meta: "Select input language"
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            iconComponent: Component {
-              BorderSurface {
-                implicitWidth: Style.space(42)
-                implicitHeight: Style.space(42)
-                radius: root.bar && root.bar.shell ? root.bar.shell.contentCornerRadius : Style.cornerRadius
-                color: Util.alpha(root.accent, 0.14)
-                borderSpec: Border.flat(Util.alpha(root.accent, 0.55), 1)
-
-                Text {
-                  anchors.centerIn: parent
-                  text: root.activeLabel || "—"
-                  color: root.accent
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.title
-                  font.bold: true
-                }
-              }
-            }
+          options: root.options
+          activeIndex: root.activeIndex
+          cursorIndex: root.cursorIndex
+          cursorActive: root.cursorActive
+          foreground: root.foreground
+          accent1: root.accent1
+          accent2: root.accent2
+          fontFamily: root.fontFamily
+          rowGlowSpill: root.rowGlowSpill
+          scrollBarWidth: panelScrollBar.width
+          onCursorRequested: function(index) {
+            root.cursorIndex = index
+            root.cursorActive = true
           }
-
-          PanelSeparator {
-            foreground: root.foreground
-          }
-
-          Column {
-            id: layoutList
-
-            width: parent.width
-            spacing: Style.spacing.md
-
-            PanelSectionHeader {
-              width: parent.width
-              text: "LAYOUTS"
-              foreground: root.foreground
-              fontFamily: root.fontFamily
-            }
-
-            Repeater {
-              id: layoutRepeater
-
-              model: root.options
-
-              Button {
-                required property var modelData
-                required property int index
-
-                width: layoutList.width
-                text: modelData.description
-                iconText: modelData.label
-                selected: index === root.activeIndex
-                hasCursor: root.cursorActive && index === root.cursorIndex
-                foreground: root.foreground
-                accent: root.accent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.body
-                iconSize: Style.font.bodySmall
-                leftAlign: true
-                focusable: false
-                verticalPadding: Style.space(8)
-                onClicked: root.activateIndex(index)
-              }
-            }
-
-            Text {
-              visible: root.options.length === 0
-              width: parent.width
-              text: "Configured keyboard layouts are unavailable."
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.body
-              horizontalAlignment: Text.AlignHCenter
-              wrapMode: Text.WordWrap
-              topPadding: Style.space(10)
-              bottomPadding: Style.space(10)
-            }
-          }
-
+          onSelectionRequested: function(index) { root.activateIndex(index) }
         }
       }
     }

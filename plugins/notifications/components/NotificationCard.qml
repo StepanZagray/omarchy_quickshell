@@ -1,5 +1,5 @@
 // Notification card. Pure presentational — no service, Notification, or
-// ListModel references. The popup container drives lifetime; the history
+// ListModel references. The panel container drives lifetime; the history
 // panel drives static rendering. Both use the same component.
 
 import QtQuick
@@ -27,8 +27,10 @@ BorderSurface {
   property double timestamp: 0
   property int cornerRadius: 0
 
-  // System monospace font injected by the container.
-  property string fontFamily: ""
+  // System monospace font injected by the container. Defaults to the shell
+  // token, and `textFontFamily` re-applies it if the container hands us "".
+  property string fontFamily: Style.font.family
+  readonly property string textFontFamily: fontFamily.length > 0 ? fontFamily : Style.font.family
 
   readonly property bool hovered: hoverTracker.hovered
 
@@ -46,10 +48,14 @@ BorderSurface {
   readonly property string sanitizedBody: sanitizeBody(body)
   readonly property string styledBody: sanitizedBody.replace(/\r\n|\r|\n/g, "<br/>")
 
-  readonly property color dimColor: Qt.darker(Color.notifications.text, 1.4)
-  readonly property color bodyColor: Qt.darker(Color.notifications.text, 1.15)
+  readonly property color dimColor: Style.tertiaryText(Color.notifications.text)
+  readonly property color bodyColor: Style.secondaryText(Color.notifications.text)
   readonly property color accentColor: urgency === 2 ? Color.urgent : (urgency === 0 ? dimColor : Color.notifications.countdown)
   readonly property var cardBorderSpec: Border.surfaceSpec("notifications", "border", Color.notifications.border, Math.max(1, Style.space(2)))
+  // Critical cards swap the themed border for the urgent role at the same
+  // width; the summary picks up the same colour below.
+  readonly property var urgentBorderSpec: Border.flat(Util.alpha(Color.urgent, 0.6), Border.uniformWidth(cardBorderSpec))
+  readonly property color summaryColor: urgency === 2 ? Color.urgent : Color.notifications.text
 
   function sanitizeBody(s) {
     return NotificationLogic.sanitizeBody(s, app, appIcon)
@@ -69,7 +75,7 @@ BorderSurface {
   implicitHeight: mainColumn.implicitHeight + borderTop + borderBottom
   radius: cornerRadius
   color: Color.notifications.background
-  borderSpec: cardBorderSpec
+  borderSpec: urgency === 2 ? urgentBorderSpec : cardBorderSpec
   clip: true
 
   HoverHandler { id: hoverTracker }
@@ -137,7 +143,7 @@ BorderSurface {
           visible: root.hasGlyph && smallIconImage.status !== Image.Ready
           text: root.glyph
           color: Color.notifications.text
-          font.family: root.fontFamily
+          font.family: root.textFontFamily
           font.pixelSize: Style.font.displayLarge
         }
       }
@@ -147,7 +153,7 @@ BorderSurface {
         visible: root.compactGlyph
         text: root.glyph
         color: Color.notifications.text
-        font.family: root.fontFamily
+        font.family: root.textFontFamily
         font.pixelSize: Style.font.icon
       }
 
@@ -160,10 +166,10 @@ BorderSurface {
           Layout.fillWidth: true
           visible: root.summary.length > 0
           text: root.summary
-          font.family: "Liberation Sans"
-          color: Color.notifications.text
-          font.pixelSize: Style.font.title
-          font.bold: true
+          font.family: root.textFontFamily
+          color: root.summaryColor
+          font.pixelSize: Style.font.subtitle
+          font.weight: Font.DemiBold
           wrapMode: Text.WordWrap
           elide: Text.ElideRight
           maximumLineCount: 2
@@ -175,9 +181,9 @@ BorderSurface {
           visible: root.sanitizedBody.length > 0
           text: root.styledBody
           textFormat: Text.StyledText
-          font.family: "Liberation Sans"
+          font.family: root.textFontFamily
           color: root.bodyColor
-          font.pixelSize: Style.font.title
+          font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
           elide: Text.ElideRight
           maximumLineCount: 3

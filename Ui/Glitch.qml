@@ -52,7 +52,7 @@ Item {
         to: 1
         duration: glitchRoot.dur
         easing.type: Easing.BezierSpline
-        // Same curve as popup content/frame: 50% quality at 80% time.
+        // Same curve as panel content/frame: 50% quality at 80% time.
         easing.bezierCurve: [0.6, 0, 0.85, 0.488287, 1, 1]
     }
 

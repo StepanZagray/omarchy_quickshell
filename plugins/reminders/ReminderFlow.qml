@@ -120,6 +120,7 @@ Item {
       anchors.centerIn: parent
       color: root.background
       borderSpec: root.borderSpec
+      shadow: true
       padding: root.contentMargin
 
       MouseArea { anchors.fill: parent; onClicked: {} }

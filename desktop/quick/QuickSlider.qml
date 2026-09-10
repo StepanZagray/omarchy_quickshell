@@ -12,7 +12,6 @@ Item {
     property real value: 0
     property real min: 0
     property real max: 100
-    property string label: ""
 
     signal committed(real v)
 
@@ -30,8 +29,7 @@ Item {
     SquircleRect {
         id: track
         anchors.left: parent.left
-        anchors.right: labelText.left
-        anchors.rightMargin: 12
+        anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         height: 6
         root: slider.root
@@ -73,15 +71,4 @@ Item {
         }
     }
 
-    Text {
-        id: labelText
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        text: slider.label
-        color: slider.root.inkDeep
-        font.family: slider.root.mono
-        font.pixelSize: 10
-        font.letterSpacing: 1.5
-        font.weight: Font.Medium
-    }
 }

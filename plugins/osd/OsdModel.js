@@ -33,7 +33,8 @@ function iconFor(name, percent) {
   if (n === "volume-high" || n === "volume") return ""
   if (n === "microphone-muted" || n === "microphone-off" || n === "mic-muted" || n === "mic-off") return "󰍭"
   if (n === "microphone" || n === "mic") return "󰍬"
-  if (n === "keyboard") return "󰌌"
+  if (n === "keyboard" || n === "keyboard-brightness") return "󰌌"
+  if (n === "caps-lock" || n === "capslock" || n === "caps") return "󰪛"
   if (n === "brightness" || n === "display") return "󰍹"
   if (n === "touchpad") return "󰟸"
   if (n === "touch" || n === "touchscreen") return "󰝁"
@@ -53,6 +54,20 @@ function iconFor(name, percent) {
   return ""
 }
 
+// Only volume and brightness meters use the bottom-right chip. Every text
+// message and every other request uses the bottom-centre notice, including
+// shutdown, microphone mute, caps lock, and pointer-device status.
+var systemIconKeys = [
+  "volume", "volume-low", "volume-medium", "volume-high",
+  "volume-muted", "volume-mute", "muted", "mute",
+  "brightness", "display", "keyboard", "keyboard-brightness"
+]
+
+function channelFor(iconName, hasProgress) {
+  var n = String(iconName || "").toLowerCase()
+  return hasProgress && systemIconKeys.indexOf(n) >= 0 ? "system" : "notice"
+}
+
 function stateForShow(iconName, rawMessage, rawValue, rawMax, rawProgressText, rawDuration) {
   var maxValue = Math.max(1, parseInt(rawMax || "100", 10))
   var parsedValue = parseInt(rawValue || "0", 10)
@@ -61,8 +76,11 @@ function stateForShow(iconName, rawMessage, rawValue, rawMax, rawProgressText, r
   var percent = hasProgress ? Math.round(value * 100 / maxValue) : -1
   var parsedDuration = parseInt(rawDuration || "1200", 10)
 
+  var iconKey = String(iconName || "").toLowerCase()
+
   return {
-    iconKey: String(iconName || "").toLowerCase(),
+    iconKey: iconKey,
+    channel: channelFor(iconKey, hasProgress),
     maxValue: maxValue,
     hasProgress: hasProgress,
     value: value,
@@ -77,6 +95,7 @@ if (typeof module !== "undefined") {
     widestIcon: widestIcon,
     canPublishGeometry: canPublishGeometry,
     iconFor: iconFor,
+    channelFor: channelFor,
     stateForShow: stateForShow
   }
 }

@@ -37,6 +37,22 @@ QtObject {
     return Qt.rgba(c.r, c.g, c.b, a)
   }
 
+  // Opaque blend of a base color toward a tint. Unlike alpha(), the result
+  // composites nowhere — it is the final color, so surfaces read as one solid
+  // tone instead of a translucent wash over whatever sits behind them.
+  function mix(base, tint, amount) {
+    var k = clampAlpha(amount)
+    if (typeof base === "string") base = Qt.color(base)
+    if (typeof tint === "string") tint = Qt.color(tint)
+    if (!base) return alpha(tint, 1)
+    if (!tint) return alpha(base, 1)
+    return Qt.rgba(
+      base.r * (1 - k) + tint.r * k,
+      base.g * (1 - k) + tint.g * k,
+      base.b * (1 - k) + tint.b * k,
+      1)
+  }
+
   // file:// URL with each path segment percent-encoded so spaces and
   // special chars in user paths don't break Image.source.
   function fileUrl(path) {

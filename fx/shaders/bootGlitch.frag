@@ -38,6 +38,11 @@ layout(std140, binding = 0) uniform buf {
     float uAlpha;     // overall ceiling
     vec4 uInk;
     vec4 uAccent;
+    vec4 uAccent1;    // secondary construction accent
+    vec4 uLight;      // brightest palette entry, sparse by design
+    float uLightShare;
+    float uAccent1Share;
+    float uAccent2Share; // remaining cells fall back to uInk
     float uMorphEnabled;
     float uMorphProgress;
     float uMorphRemovalActive;
@@ -72,6 +77,26 @@ float cellCharge(vec2 id, float frame, float density, float fade) {
     // individually in a fixed order and none flickers back once it has gone.
     float keep = step(hash21(id * 0.71 + uSeed * 13.0), fade);
     return lit * keep;
+}
+
+// Which palette entry one cell burns in. The roll is keyed to the cell id and
+// the open's seed only — never to `frame` — so a cell keeps its colour for the
+// whole beat instead of strobing through the palette while it is lit. Shares are
+// consumed in order and the remainder falls through to ink, so a host that sets
+// none of them gets the old all-accent behaviour by leaving uAccent2Share at 1.
+vec3 cellColor(vec2 id) {
+    float roll = hash21(id * 2.13 + vec2(uSeed * 53.0, 11.0));
+    float light = clamp(uLightShare, 0.0, 1.0);
+    float accent1 = clamp(uAccent1Share, 0.0, 1.0 - light);
+    float accent2 = clamp(uAccent2Share, 0.0, 1.0 - light - accent1);
+
+    if (roll < light)
+        return uLight.rgb;
+    if (roll < light + accent1)
+        return uAccent1.rgb;
+    if (roll < light + accent1 + accent2)
+        return uAccent.rgb;
+    return uInk.rgb;
 }
 
 bool within(float value, float lo, float hi) {
@@ -201,7 +226,11 @@ void main() {
 
     // Premultiplied, and deliberately allowed to run brighter than its own alpha
     // so the surplus composites as additive bloom on the lit cells.
-    vec3 col = uAccent.rgb * c
+    // Only the lit cell takes a palette colour. The chromatic fringe keeps its
+    // fixed red/blue pair: it is a channel separation of the block beside it,
+    // not another section, and tinting it per palette entry would read as more
+    // coloured cells rather than as a split.
+    vec3 col = cellColor(id) * c
              + vec3(1.00, 0.10, 0.15) * cr * uSplit
              + vec3(0.15, 0.50, 1.00) * cb * uSplit
              + uInk.rgb * bar * 0.30;

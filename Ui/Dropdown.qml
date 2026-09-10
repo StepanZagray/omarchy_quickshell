@@ -3,8 +3,8 @@ import QtQuick.Controls
 import qs.Commons
 
 // Themed single-select dropdown. Trigger row paints with the kit's focus
-// chrome; the popup anchors below and uses Color.popups.background +
-// Color.popups.border so it reads as a panel surface rather than the
+// chrome; the panel anchors below and uses Color.panels.background +
+// Color.panels.border so it reads as a panel surface rather than the
 // platform-native ComboBox look.
 //
 // `options` accepts either a plain string[] or an array of
@@ -12,7 +12,7 @@ import qs.Commons
 // emit). Mixing is fine — each row is interpreted independently.
 //
 // Keyboard: Tab to focus the trigger, Enter/Space opens, Esc closes,
-// j/k or Up/Down walks options inside the open popup, Enter selects.
+// j/k or Up/Down walks options inside the open panel, Enter selects.
 // A sibling SearchableDropdown reuses the same visuals but adds an
 // embedded filter input — keep the two separate so each stays simple.
 Item {
@@ -22,14 +22,14 @@ Item {
   property string value: ""
   property var options: []
 
-  property color foreground: Color.popups.text
-  property color background: Color.popups.background
-  property color popupBorder: Color.popups.border
+  property color foreground: Color.panels.text
+  property color background: Color.panels.background
+  property color panelBorder: Color.panels.border
   property color accent: Color.accent
-  readonly property var popupBorderSpec: Border.localOrSurfaceSpec("popups", "border", popupBorder, Color.popups.border, Style.normalBorderWidth)
+  readonly property var panelBorderSpec: Border.localOrSurfaceSpec("panels", "border", panelBorder, Color.panels.border, Style.normalBorderWidth)
   property string fontFamily: Style.font.family
   property int rowHeight: Style.spacing.controlHeight
-  property int popupRowHeight: Style.spacing.popupRowHeight
+  property int panelRowHeight: Style.spacing.panelRowHeight
   property bool showLabel: true
 
   // Panel-cursor flag. When true, the trigger renders the shared
@@ -38,11 +38,11 @@ Item {
   // its cursor state in sync with the mouse.
   property bool hasCursor: false
 
-  // popupOpen + open()/close()/toggle() let a parent panel know when the
+  // panelOpen + open()/close()/toggle() let a parent panel know when the
   // dropdown owns keys (its embedded ListView is active) and suspend its
-  // own keyCatcher so j/k inside the popup don't double-drive the panel
+  // own keyCatcher so j/k inside the panel don't double-drive the panel
   // cursor.
-  readonly property bool popupOpen: popup.opened
+  readonly property bool panelOpen: popup.opened
   function open() { popup.open() }
   function close() { popup.close() }
   function toggle() { popup.opened ? popup.close() : popup.open() }
@@ -73,7 +73,7 @@ Item {
     Text {
       visible: root.showLabel && root.label !== ""
       text: root.label
-      color: Qt.darker(root.foreground, 1.4)
+      color: Style.secondaryText(root.foreground)
       font.family: root.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true
@@ -128,7 +128,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.rightMargin: trigger.borderRight + Style.spacing.controlGap
         text: "󰅀"
-        color: Qt.darker(root.foreground, 1.2)
+        color: Style.secondaryText(root.foreground)
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
       }
@@ -147,19 +147,20 @@ Item {
         x: 0
         y: trigger.height + Style.spacing.xxs
         width: trigger.width
-        implicitHeight: Math.min(root.options.length * root.popupRowHeight + Math.max(0, root.options.length - 1) * Style.spacing.labelGap + Style.spacing.xxs,
-                                 root.popupRowHeight * 8 + 7 * Style.spacing.labelGap + Style.spacing.xxs)
+        implicitHeight: Math.min(root.options.length * root.panelRowHeight + Math.max(0, root.options.length - 1) * Style.spacing.labelGap + Style.spacing.xxs,
+                                 root.panelRowHeight * 8 + 7 * Style.spacing.labelGap + Style.spacing.xxs)
         padding: Style.spacing.hairline
-        leftPadding: Border.left(root.popupBorderSpec) + Style.spacing.hairline
-        rightPadding: Border.right(root.popupBorderSpec) + Style.spacing.hairline
-        topPadding: Border.top(root.popupBorderSpec) + Style.spacing.hairline
-        bottomPadding: Border.bottom(root.popupBorderSpec) + Style.spacing.hairline
+        leftPadding: Border.left(root.panelBorderSpec) + Style.spacing.hairline
+        rightPadding: Border.right(root.panelBorderSpec) + Style.spacing.hairline
+        topPadding: Border.top(root.panelBorderSpec) + Style.spacing.hairline
+        bottomPadding: Border.bottom(root.panelBorderSpec) + Style.spacing.hairline
         focus: true
 
         background: BorderSurface {
           color: root.background
-          borderSpec: root.popupBorderSpec
-          radius: Style.frameCornerRadius
+          borderSpec: root.panelBorderSpec
+          shadow: true
+          radius: Style.cornerRadius
         }
 
         onOpened: {
@@ -204,21 +205,18 @@ Item {
             popup.close()
           }
 
-          delegate: Rectangle {
+          delegate: ListItem {
             required property var modelData
             required property int index
             width: optionList.width
-            height: root.popupRowHeight
-            color: index === optionList.currentIndex
-              ? Style.hoverFillFor(root.foreground, root.accent)
-              : "transparent"
+            height: root.panelRowHeight
+            hasCursor: index === optionList.currentIndex
+            current: root.optionValue(modelData) === root.value
+            foreground: root.foreground
 
-            Text {
-              anchors.left: parent.left
-              anchors.right: parent.right
+            content: Text {
+              width: parent.width
               anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.spacing.controlPaddingX
-              anchors.rightMargin: Style.spacing.controlPaddingX
               text: root.optionLabel(modelData)
               color: index === optionList.currentIndex ? Style.hoverStateColor(root.foreground, root.accent) : root.foreground
               font.family: root.fontFamily

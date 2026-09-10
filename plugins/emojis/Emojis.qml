@@ -186,6 +186,7 @@ Item {
       anchors.centerIn: parent
       color: root.background
       borderSpec: root.borderSpec
+      shadow: true
       padding: root.contentMargin
 
       MouseArea { anchors.fill: parent; onClicked: {} }
@@ -273,19 +274,23 @@ Item {
             cellHeight: root.cellHeight
             boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Rectangle {
+            delegate: ListItem {
+              id: cell
               required property int index
               required property string emoji
 
-              readonly property bool hasCursor: root.cursorActive && index === root.selectedIndex
+              hasCursor: root.cursorActive && index === root.selectedIndex
 
               width: root.cellWidth
               height: root.cellHeight
               radius: root.cornerRadius
-              color: hasCursor ? root.selectedBackground : "transparent"
+              // A square grid cell, not a row: the glyph centres across the
+              // whole cell instead of sitting in the standard content band.
+              contentX: 0
+              contentWidth: width
 
-              Text {
-                text: parent.emoji
+              content: Text {
+                text: cell.emoji
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.display
                 anchors.centerIn: parent

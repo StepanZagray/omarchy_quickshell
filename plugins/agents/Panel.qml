@@ -13,8 +13,8 @@ Panel {
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
-  readonly property color surface: Color.popups.background
+  readonly property color dim: Style.tertiaryText(foreground)
+  readonly property color surface: Color.panels.background
   readonly property color track: Style.selectedFillFor(foreground, Color.accent)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -755,35 +755,12 @@ Panel {
     }
   }
 
-  // Rounded track showing the percentage of the allowance used.
-  component Meter: Item {
-    id: meter
-    property real value: -1
-    property bool alarming: false
-    property real thickness: Math.max(Style.space(4), Math.round(Style.spacing.controlHeight * 0.14))
-
-    implicitHeight: thickness
-
-    Rectangle {
-      id: meterTrack
-      anchors.fill: parent
-      radius: height / 2
-      color: root.track
-    }
-
-    Rectangle {
-      anchors.left: meterTrack.left
-      anchors.verticalCenter: meterTrack.verticalCenter
-      height: meterTrack.height
-      radius: meterTrack.radius
-      width: meterTrack.width * root.clamp(meter.value, 0, 1)
-      color: meter.alarming ? root.urgent : root.foreground
-
-      Behavior on width {
-        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-      }
-    }
-
+  // The shared shell meter, with this panel's ink. A limit window and a
+  // prepaid balance are both settled ratios, so `live` stays off and the run
+  // moves on the shell's ordinary easing.
+  component Meter: LevelMeter {
+    foreground: root.foreground
+    hotColor: root.urgent
   }
 
   // One row per day: label, bar, tokens. Today is picked out in full
@@ -808,29 +785,19 @@ Panel {
       width: Style.space(52)
     }
 
-    Rectangle {
+    // Past days are dimmed rather than recoloured, so the week still reads
+    // as one ramp with today at full strength.
+    LevelMeter {
       id: dayTrack
       anchors.left: dayLabel.right
       anchors.right: dayValue.left
       anchors.leftMargin: Style.space(8)
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
-      height: Math.max(Style.space(4), Math.round(Style.spacing.controlHeight * 0.14))
-      radius: height / 2
-      color: root.track
-
-      Rectangle {
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        height: parent.height
-        radius: parent.radius
-        width: parent.width * root.clamp(dayRow.ratio, 0, 1)
-        color: dayRow.today ? root.foreground : root.alpha(root.foreground, 0.55)
-
-        Behavior on width {
-          NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
-        }
-      }
+      value: dayRow.ratio
+      foreground: root.foreground
+      hotColor: root.urgent
+      opacity: dayRow.today ? 1 : 0.55
     }
 
     Text {

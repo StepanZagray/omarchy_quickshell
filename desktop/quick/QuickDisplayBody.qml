@@ -1,5 +1,7 @@
 import QtQuick
 import "../popups"  // DisplaySlider
+import qs.Ui
+import qs.Commons
 
 // Display detail — sliders + preset chips + monitor info + actions.
 // Reuses the navbar's existing displayRow state so the embedded panel
@@ -109,29 +111,84 @@ Item {
             font.letterSpacing: 2
         }
 
-        Repeater {
-            model: [
-                { label: "WARMTH",     valKey: "warmthK",       lo: 1000, hi: 6500, unit: "K", row: 0 },
-                { label: "BRIGHTNESS", valKey: "brightnessPct", lo: 1,    hi: 100,  unit: "%", row: 1 },
-                { label: "GAMMA",      valKey: "gammaPct",      lo: 50,   hi: 150,  unit: "",  row: 2 }
-            ]
-            delegate: DisplaySlider {
-                required property var modelData
-                root: body.root
-                width: col.width
-                label: modelData.label
-                value: body.shell ? body.shell.displayState[modelData.valKey] : 0
-                minV: modelData.lo
-                maxV: modelData.hi
-                unit: modelData.unit
-                selected: body.shell && body.shell.displayState.displayRow === modelData.row
-                onCommit: function(v) {
-                    if (!body.shell) return;
-                    if      (modelData.row === 0) body.shell.displayState.setWarmth(v);
-                    else if (modelData.row === 1) body.shell.displayState.setBrightness(v);
-                    else                          body.shell.displayState.setGamma(v);
+        Column {
+            id: sliderRowsColumn
+
+            readonly property real sliderRowHeight: Style.space(12) + Style.space(4)
+                + Style.space(12) + Style.space(4) + Style.space(14)
+            width: parent.width
+            spacing: Style.space(10)
+            height: sliderRows.count * sliderRowHeight
+                + Math.max(0, sliderRows.count - 1) * spacing
+
+            Repeater {
+                id: sliderRows
+
+                model: [
+                    { label: "WARMTH",     valKey: "warmthK",       lo: 1000, hi: 6500, unit: "K", row: 0 },
+                    { label: "BRIGHTNESS", valKey: "brightnessPct", lo: 1,    hi: 100,  unit: "%", row: 1 },
+                    { label: "GAMMA",      valKey: "gammaPct",      lo: 50,   hi: 150,  unit: "",  row: 2 }
+                ]
+                delegate: SliderRow {
+                    required property var modelData
+
+                    id: displaySliderRow
+
+                    width: sliderRowsColumn.width
+                    contentPosition: "above"
+                    contentSpacing: Style.space(4)
+                    foreground: body.root.ink
+                    accent: body.root.seal
+                    fill: Qt.rgba(body.root.ink.r, body.root.ink.g, body.root.ink.b, 0.06)
+                    height: sliderRowsColumn.sliderRowHeight
+                    hasCursor: body.shell && body.shell.displayState.displayRow === modelData.row
+                    onHoveredChanged: {
+                        if (hovered && body.shell)
+                            body.shell.displayState.displayRow = modelData.row
+                    }
+
+                    content: Item {
+                        width: parent.width
+                        implicitHeight: Style.space(12)
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label
+                            color: displaySliderRow.hasCursor ? body.root.seal : body.root.inkDeep
+                            font.family: body.root.mono
+                            font.pixelSize: 10
+                            font.letterSpacing: 2
+                        }
+
+                        Text {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Math.round(body.shell ? body.shell.displayState[modelData.valKey] : 0) + modelData.unit
+                            color: displaySliderRow.hasCursor ? body.root.ink : body.root.inkDeep
+                            font.family: body.root.mono
+                            font.pixelSize: 10
+                            font.letterSpacing: 2
+                            font.weight: Font.Medium
+                        }
+                    }
+
+                    slider: DisplaySlider {
+                        anchors.fill: parent
+                        root: body.root
+                        value: body.shell ? body.shell.displayState[modelData.valKey] : 0
+                        minV: modelData.lo
+                        maxV: modelData.hi
+                        selected: displaySliderRow.hasCursor
+                        onCommit: function(v) {
+                            if (!body.shell) return;
+                            if      (modelData.row === 0) body.shell.displayState.setWarmth(v);
+                            else if (modelData.row === 1) body.shell.displayState.setBrightness(v);
+                            else                          body.shell.displayState.setGamma(v);
+                        }
+                        onFocusRequested: if (body.shell) body.shell.displayState.displayRow = modelData.row
+                    }
                 }
-                onFocusRequested: if (body.shell) body.shell.displayState.displayRow = modelData.row
             }
         }
 

@@ -6,7 +6,14 @@ BarWidget {
   id: root
   moduleName: "omarchy.menu"
 
-  implicitWidth: button.implicitWidth + Style.space(5)
+  // Room reserved after the button for the divider that closes this widget.
+  // The whole reserve sits to the LEFT of the line: the workspaces module that
+  // follows already carries its own side margin plus the inset of its first
+  // pill, so any margin on the right of the line makes the gaps read uneven —
+  // the line hugging the menu glyph and drifting away from the workspaces.
+  readonly property int dividerReserve: Style.space(6)
+
+  implicitWidth: button.implicitWidth + dividerReserve
   implicitHeight: button.implicitHeight
 
   WidgetButton {
@@ -44,7 +51,6 @@ BarWidget {
 
   Rectangle {
     anchors.right: parent.right
-    anchors.rightMargin: Style.space(2)
     anchors.verticalCenter: parent.verticalCenter
     width: 1
     height: Style.space(16)

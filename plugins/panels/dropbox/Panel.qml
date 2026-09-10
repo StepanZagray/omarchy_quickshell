@@ -34,7 +34,7 @@ Panel {
   readonly property string heroPhraseText: activePhrases[phraseIndex % activePhrases.length]
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.tertiaryText(foreground)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property color iconColor: dropbox.authenticated && dropbox.active ? foreground : dim
   readonly property string toggleHint: dropbox.active ? "Pause syncing" : "Resume syncing"
@@ -387,13 +387,13 @@ Panel {
     }
   }
 
-  component LoginButton: CursorSurface {
+  component LoginButton: ListItem {
     id: loginButton
 
     hasCursor: root.loginEnabled && root.cursorActive && root.focusSection === "login"
     foreground: root.foreground
 
-    implicitHeight: loginRow.implicitHeight + Style.spacing.rowPaddingX
+    implicitHeight: Math.max(loginIcon.implicitHeight, loginLabels.implicitHeight, loginAction.implicitHeight) + Style.spacing.rowPaddingX
 
     MouseArea {
       anchors.fill: parent
@@ -407,58 +407,52 @@ Panel {
       onClicked: dropbox.login()
     }
 
-    RowLayout {
-      id: loginRow
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: loginIcon
+      anchors.centerIn: parent
+      text: ""
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.heading
+    }
+
+    content: ColumnLayout {
+      id: loginLabels
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(10)
-      spacing: Style.space(8)
+      width: parent.width
+      spacing: Style.space(1)
 
       Text {
-        text: ""
+        Layout.fillWidth: true
+        text: dropbox.installed ? "Login to Dropbox" : "Dropbox CLI is not installed"
         color: root.foreground
         font.family: root.fontFamily
-        font.pixelSize: Style.font.heading
-        Layout.alignment: Qt.AlignVCenter
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
       }
 
-      ColumnLayout {
+      Text {
         Layout.fillWidth: true
-        spacing: Style.space(1)
-
-        Text {
-          Layout.fillWidth: true
-          text: dropbox.installed ? "Login to Dropbox" : "Dropbox CLI is not installed"
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
-        }
-
-        Text {
-          Layout.fillWidth: true
-          text: dropbox.installed ? "Start the authentication flow" : "Install Dropbox from the service menu"
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+        text: dropbox.installed ? "Start the authentication flow" : "Install Dropbox from the service menu"
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
       }
+    }
 
-      PanelActionButton {
-        iconText: "󰌋"
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-        enabled: root.loginEnabled
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: dropbox.login()
-      }
+    endIcon: PanelActionButton {
+      id: loginAction
+      anchors.centerIn: parent
+      iconText: "󰌋"
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      enabled: root.loginEnabled
+      onClicked: dropbox.login()
     }
   }
 
-  component FileRow: CursorSurface {
+  component FileRow: ListItem {
     id: fileRow
     property var file: null
     property int rowIndex: 0
@@ -477,44 +471,37 @@ Panel {
       onClicked: dropbox.openFile(fileRow.file)
     }
 
-    RowLayout {
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: fileIcon
+      anchors.centerIn: parent
+      text: Model.fileGlyph(fileRow.fileName)
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.icon
+    }
+
+    content: ColumnLayout {
+      id: fileContent
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(10)
-      spacing: Style.space(8)
+      width: parent.width
+      spacing: Style.space(1)
 
       Text {
-        text: Model.fileGlyph(fileRow.fileName)
+        Layout.fillWidth: true
+        text: fileRow.fileName
         color: root.foreground
         font.family: root.fontFamily
-        font.pixelSize: Style.font.icon
-        Layout.alignment: Qt.AlignVCenter
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
       }
 
-      ColumnLayout {
-        id: fileContent
+      Text {
         Layout.fillWidth: true
-        spacing: Style.space(1)
-
-        Text {
-          Layout.fillWidth: true
-          text: fileRow.fileName
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          elide: Text.ElideRight
-        }
-
-        Text {
-          Layout.fillWidth: true
-          text: Model.fileMeta(fileRow.file)
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+        text: Model.fileMeta(fileRow.file)
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
       }
     }
   }
@@ -532,8 +519,7 @@ Panel {
   }
 
   component InfoLabel: Text {
-    color: root.foreground
-    opacity: 0.6
+    color: Style.secondaryText(root.foreground)
     font.family: root.fontFamily
     font.pixelSize: Style.font.bodySmall
   }

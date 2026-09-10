@@ -81,13 +81,24 @@ Panel {
     var list = []
     for (var i = 0; i < candidateSinks.length; i++)
       if (sinkAvailable(candidateSinks[i])) list.push(candidateSinks[i])
-    if (sink && list.indexOf(sink) < 0) list.unshift(sink)
+    // The default sink leads the list so the current output reads at the top;
+    // selectedIndex indexes this same order, so keyboard nav follows along.
+    if (sink) {
+      var at = list.indexOf(sink)
+      if (at > 0) list.splice(at, 1)
+      if (at !== 0) list.unshift(sink)
+    }
     return list
   }
 
   readonly property var rawAudioSources: {
     var list = candidateSources.slice()
-    if (source && list.indexOf(source) < 0) list.unshift(source)
+    // Same hoist as rawAudioSinks: current input first, rest in stable order.
+    if (source) {
+      var at = list.indexOf(source)
+      if (at > 0) list.splice(at, 1)
+      if (at !== 0) list.unshift(source)
+    }
     return list
   }
 
@@ -159,9 +170,10 @@ Panel {
   // selectedIndex semantics within a section:
   //   -1            → on the slider row (h/l adjusts volume, m/Enter mute)
   //   0..N-1        → on the Nth device/stream row
-  // Visuals derive from hasCursor/current via CursorSurface, never
+  // Visuals derive from each target's hasCursor/current state, never directly
   // from containsMouse — that's what keeps the highlight unique across
-  // keyboard + mouse like wifi does.
+  // keyboard + mouse like wifi does. Sliders use InteractiveContainer paint;
+  // selectable device rows keep ListItem selection paint.
   property string focusSection: "output"
   property int selectedIndex: -1
   property bool cursorActive: false
@@ -176,13 +188,6 @@ Panel {
   readonly property bool hasInput: !!(source && source.audio)
   readonly property bool anyAudible: (hasOutput && !outputMuted) || (hasInput && !inputMuted)
   readonly property string toggleHint: anyAudible ? "Mute" : "Unmute"
-
-  readonly property color hoverFill: bar
-    ? Style.hoverFillFor(bar.foreground, Color.accent)
-    : "transparent"
-  readonly property color selectedFill: bar
-    ? Style.selectedFillFor(bar.foreground, Color.accent)
-    : "transparent"
 
   function sectionCount(section) {
     if (section === "output") return displayAudioSinks.length
@@ -706,75 +711,45 @@ Panel {
           spacing: Style.space(14)
 
           // ---------- Hero: speaker icon · title/status ----------
-          Item {
-            id: heroItem
+          PanelHero {
+            id: hero
             width: parent.width
-            implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, powerSwitch.implicitHeight)
-
+            title: "Audio"
+            meta: root.outputVolumeName(
+              outputSliderRow.sliderItem && outputSliderRow.sliderItem.dragging
+                ? outputSliderRow.sliderItem.liveValue : root.outputVolume,
+              root.outputMuted
+            )
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+            iconOpacity: root.outputMuted ? 0.5 : 1.0
             // Status only — the switch owns muting, mouse and keyboard alike.
-            Text {
-              id: heroIcon
-              text: root.outputIcon()
-              color: root.bar.foreground
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.display
-              opacity: root.outputMuted ? 0.5 : 1.0
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
+            iconComponent: Component {
+              Text {
+                text: root.outputIcon()
+                color: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.display
+              }
             }
 
             // Compact on/off switch on the trailing edge of the hero, and the
             // header's only cursor target. Checked means something is still
             // audible, so muting everything reads as switching audio off.
-            ToggleSwitch {
-              id: powerSwitch
-              checked: root.anyAudible
-              hasCursor: root.headerHasCursor
-              foreground: root.bar.foreground
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              onHovered: function(on) { if (on) root.setHeaderCursor() }
-              onToggled: root.toggleAllMuted()
+            trailingControl: Component {
+              ToggleSwitch {
+                id: powerSwitch
+                checked: root.anyAudible
+                hasCursor: root.headerHasCursor
+                foreground: root.bar.foreground
+                onHovered: function(on) { if (on) root.setHeaderCursor() }
+                onToggled: root.toggleAllMuted()
 
-              PanelToolTip {
-                visible: powerSwitch.containsMouse
-                text: root.toggleHint
-                fontFamily: root.bar.fontFamily
-              }
-            }
-
-            Column {
-              id: heroLabels
-              anchors.left: heroIcon.right
-              anchors.leftMargin: Style.space(14)
-              anchors.right: parent.right
-              anchors.rightMargin: powerSwitch.width + Style.space(12)
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(2)
-
-              Text {
-                text: "Audio"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-                elide: Text.ElideRight
-                width: parent.width
-              }
-
-              Text {
-                id: heroLabel
-                text: root.outputVolumeName(
-                  outputSlider.dragging ? outputSlider.liveValue : root.outputVolume,
-                  root.outputMuted
-                ).toUpperCase()
-                color: Qt.darker(root.bar.foreground, 1.4)
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
-                font.letterSpacing: 1.2
-                elide: Text.ElideRight
-                width: parent.width
+                PanelToolTip {
+                  visible: powerSwitch.containsMouse
+                  text: root.toggleHint
+                  fontFamily: root.bar.fontFamily
+                }
               }
             }
           }
@@ -803,8 +778,9 @@ Panel {
 
               Text {
                 id: outputPercent
-                text: Math.round((outputSlider.dragging ? outputSlider.liveValue : root.outputVolume) * 100) + "%"
-                color: Qt.darker(root.bar.foreground, 1.4)
+                text: Math.round(((outputSliderRow.sliderItem && outputSliderRow.sliderItem.dragging
+                                   ? outputSliderRow.sliderItem.liveValue : root.outputVolume)) * 100) + "%"
+                color: Style.tertiaryText(root.bar.foreground)
                 font.family: root.bar.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -815,51 +791,59 @@ Panel {
               }
             }
 
-            CursorSurface {
+            SliderRow {
               id: outputSliderRow
+
               width: parent.width
-              height: outputSlider.implicitHeight + Style.spacing.controlGap
-              hasCursor: outputSlider.enabled && root.cursorActive && root.focusSection === "output" && root.selectedIndex === -1
+              enabled: !!root.sink
+              hasCursor: root.cursorActive && root.focusSection === "output" && root.selectedIndex === -1
               onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(outputSliderRow)
-              foreground: root.bar.foreground
-              fill: Style.panelHoverFill
-              outline: true
-
-              PanelSlider {
-                id: outputSlider
-                bar: root.bar
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                minimum: 0
-                maximum: 1
-                step: 0.05
-                value: root.outputVolume
-                opacity: root.outputMuted ? 0.5 : 1.0
-                enabled: !!root.sink
-
-                onMoved: function(v) { root.setOutputVolume(v) }
-                onRightClicked: root.toggleOutputMute()
-              }
-
-              HoverHandler {
-                onHoveredChanged: if (hovered && outputSlider.enabled) {
+              onHoveredChanged: {
+                if (hovered) {
                   root.cursorActive = true
                   root.focusSection = "output"
                   root.selectedIndex = -1
                 }
+              }
+
+              slider: PanelSlider {
+                id: outputSlider
+
+                anchors.fill: parent
+                bar: root.bar
+                minimum: 0
+                maximum: 1
+                step: 0.05
+                value: root.outputVolume
+                sliderOpacity: root.outputMuted ? 0.5 : 1.0
+                onMoved: function(v) { root.setOutputVolume(v) }
+                onRightClicked: root.toggleOutputMute()
               }
             }
 
             Repeater {
               model: root.displayAudioSinks
 
-              SinkRow {
+              // Wrapper opens the active-to-rest gap: the default sink is
+              // hoisted to index 0, so the row after it grows to make that
+              // gap read as Style.space(8) total (the Column spacing already
+              // contributes space(6)). Only while the leader is the default.
+              delegate: Item {
+                id: sinkSlot
                 required property var modelData
                 required property int index
+                readonly property bool afterActiveLeader: index === 1 && !!(root.sink && root.displayAudioSinks[0] && root.displayAudioSinks[0].id === root.sink.id)
+
                 width: panelColumn.width
-                node: modelData
-                rowIndex: index
+                height: sinkRowItem.implicitHeight + (afterActiveLeader ? Style.space(8) - Style.space(6) : 0)
+
+                SinkRow {
+                  id: sinkRowItem
+                  width: parent.width
+                  anchors.bottom: parent.bottom
+                  node: sinkSlot.modelData
+                  rowIndex: sinkSlot.index
+                }
               }
             }
           }
@@ -890,8 +874,9 @@ Panel {
 
               Text {
                 id: microphonePercent
-                text: Math.round((inputSlider.dragging ? inputSlider.liveValue : root.inputVolume) * 100) + "%"
-                color: Qt.darker(root.bar.foreground, 1.4)
+                text: Math.round(((inputSliderRow.sliderItem && inputSliderRow.sliderItem.dragging
+                                   ? inputSliderRow.sliderItem.liveValue : root.inputVolume)) * 100) + "%"
+                color: Style.tertiaryText(root.bar.foreground)
                 font.family: root.bar.fontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
@@ -902,76 +887,72 @@ Panel {
               }
             }
 
-            CursorSurface {
+            SliderRow {
               id: inputSliderRow
+
               visible: !!root.source
               width: parent.width
-              height: inputControls.implicitHeight + Style.spacing.controlGap
+              enabled: !!root.source
+              contentPosition: "below"
+              contentSpacing: Style.space(5)
               hasCursor: root.cursorActive && root.focusSection === "input" && root.selectedIndex === -1
               onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(inputSliderRow)
-              foreground: root.bar.foreground
-              fill: Style.panelHoverFill
-              outline: true
-
-              Column {
-                id: inputControls
-                anchors.fill: parent
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                spacing: Style.space(5)
-
-                PanelSlider {
-                  id: inputSlider
-                  bar: root.bar
-                  width: parent.width
-                  minimum: 0
-                  maximum: 1
-                  step: 0.05
-                  value: root.inputVolume
-                  opacity: root.inputMuted ? 0.5 : 1.0
-                  enabled: !!root.source
-
-                  onMoved: function(v) { root.setInputVolume(v) }
-                  onRightClicked: root.toggleInputMute()
-                }
-
-                Rectangle {
-                  width: parent.width
-                  height: Math.max(Style.space(5), Style.spacing.xs)
-                  color: Util.alpha(root.bar.foreground, 0.18)
-                  opacity: root.inputMuted ? 0.35 : 1.0
-
-                  Rectangle {
-                    height: parent.height
-                    width: parent.width * Math.max(0, Math.min(1, inputPeakMonitor.peak))
-                    color: root.bar.foreground
-                    Behavior on width {
-                      NumberAnimation {
-                        duration: Math.round(Style.animationDuration * 0.23)
-                      }
-                    }
-                  }
-                }
-              }
-
-              HoverHandler {
-                onHoveredChanged: if (hovered) {
+              onHoveredChanged: {
+                if (hovered) {
                   root.cursorActive = true
                   root.focusSection = "input"
                   root.selectedIndex = -1
                 }
+              }
+
+              slider: PanelSlider {
+                id: inputSlider
+
+                anchors.fill: parent
+                bar: root.bar
+                minimum: 0
+                maximum: 1
+                step: 0.05
+                value: root.inputVolume
+                sliderOpacity: root.inputMuted ? 0.5 : 1.0
+                onMoved: function(v) { root.setInputVolume(v) }
+                onRightClicked: root.toggleInputMute()
+              }
+
+              // The mic's own level, under the volume it is being captured
+              // at. `live` gives it the audio attack/release and the
+              // peak-hold mark; the meter owns its own smoothing, so there
+              // is no Behavior here.
+              content: LevelMeter {
+                width: parent.width
+                live: true
+                value: inputPeakMonitor.peak
+                foreground: root.bar.foreground
+                opacity: root.inputMuted ? 0.35 : 1.0
               }
             }
 
             Repeater {
               model: root.displayAudioSources
 
-              SourceRow {
+              // Same wrapper shape as the sink list: active input leads, and
+              // the following row opens the gap to Style.space(8) total.
+              delegate: Item {
+                id: sourceSlot
                 required property var modelData
                 required property int index
+                readonly property bool afterActiveLeader: index === 1 && !!(root.source && root.displayAudioSources[0] && root.displayAudioSources[0].id === root.source.id)
+
                 width: panelColumn.width
-                node: modelData
-                rowIndex: index
+                height: sourceRowItem.implicitHeight + (afterActiveLeader ? Style.space(8) - Style.space(6) : 0)
+
+                SourceRow {
+                  id: sourceRowItem
+                  width: parent.width
+                  anchors.bottom: parent.bottom
+                  node: sourceSlot.modelData
+                  rowIndex: sourceSlot.index
+                }
               }
             }
           }
@@ -1014,8 +995,8 @@ Panel {
 
   // Output device row — cursor target inside the "output" section. Mouse
   // hover updates the panel cursor at the root; visuals come entirely
-  // from hasCursor/current via CursorSurface, never from containsMouse.
-  component SinkRow: CursorSurface {
+  // from hasCursor/current via ListItem, never from containsMouse.
+  component SinkRow: ListItem {
     id: sinkRow
     required property var node
     required property int rowIndex
@@ -1025,39 +1006,27 @@ Panel {
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(sinkRow)
     current: isActive
     foreground: root.bar.foreground
-    fill: root.hoverFill
-    currentFill: root.selectedFill
-    implicitHeight: sinkInner.implicitHeight + Style.spacing.xl
+    implicitHeight: Math.max(sinkIcon.implicitHeight, sinkLabel.implicitHeight) + Style.spacing.xl
 
-    Row {
-      id: sinkInner
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: sinkIcon
+      anchors.centerIn: parent
+      text: root.sinkGlyph(sinkRow.node)
+      color: root.bar.foreground
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.title
+    }
+
+    content: Text {
+      id: sinkLabel
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(8)
-
-      Text {
-        text: root.sinkGlyph(sinkRow.node)
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.title
-        width: Style.space(22)
-        horizontalAlignment: Text.AlignHCenter
-        anchors.verticalCenter: parent.verticalCenter
-      }
-
-      Text {
-        text: root.nodeLabel(sinkRow.node)
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: sinkRow.isActive
-        elide: Text.ElideRight
-        width: parent.width - Style.space(22) - Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-      }
+      width: parent.width
+      text: root.nodeLabel(sinkRow.node)
+      color: root.bar.foreground
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: sinkRow.isActive
+      elide: Text.ElideRight
     }
 
     MouseArea {
@@ -1073,8 +1042,9 @@ Panel {
     }
   }
 
-  // Input device row — sibling of SinkRow for the "input" section.
-  component SourceRow: CursorSurface {
+  // Input device row — the same ListItem structure and selection treatment
+  // as output devices, scoped to the panel's "input" cursor section.
+  component SourceRow: ListItem {
     id: sourceRow
     required property var node
     required property int rowIndex
@@ -1084,39 +1054,27 @@ Panel {
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(sourceRow)
     current: isActive
     foreground: root.bar.foreground
-    fill: root.hoverFill
-    currentFill: root.selectedFill
-    implicitHeight: sourceInner.implicitHeight + Style.spacing.xl
+    implicitHeight: Math.max(sourceIcon.implicitHeight, sourceLabel.implicitHeight) + Style.spacing.xl
 
-    Row {
-      id: sourceInner
-      anchors.left: parent.left
-      anchors.right: parent.right
+    icon: Text {
+      id: sourceIcon
+      anchors.centerIn: parent
+      text: root.sourceGlyph(sourceRow.node)
+      color: root.bar.foreground
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.title
+    }
+
+    content: Text {
+      id: sourceLabel
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(8)
-
-      Text {
-        text: root.sourceGlyph(sourceRow.node)
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.title
-        width: Style.space(22)
-        horizontalAlignment: Text.AlignHCenter
-        anchors.verticalCenter: parent.verticalCenter
-      }
-
-      Text {
-        text: root.nodeLabel(sourceRow.node)
-        color: root.bar.foreground
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: sourceRow.isActive
-        elide: Text.ElideRight
-        width: parent.width - Style.space(22) - Style.space(8)
-        anchors.verticalCenter: parent.verticalCenter
-      }
+      width: parent.width
+      text: root.nodeLabel(sourceRow.node)
+      color: root.bar.foreground
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.body
+      font.bold: sourceRow.isActive
+      elide: Text.ElideRight
     }
 
     MouseArea {
@@ -1132,11 +1090,10 @@ Panel {
     }
   }
 
-  // Per-app stream row — cursor target inside the "streams" section.
-  // The stream has its own slider inline, so h/l from the keyboard
-  // adjusts THIS stream's volume (not the global output) when the cursor
-  // sits on this row. Enter/Space mutes the stream.
-  component StreamRow: CursorSurface {
+  // Per-app stream slider — cursor target inside the "streams" section.
+  // The row composes the stream metadata above the slider. h/l adjusts THIS
+  // stream's volume when the cursor sits here; Enter/Space mutes it.
+  component StreamRow: SliderRow {
     id: streamRow
     required property var node
     required property int rowIndex
@@ -1145,101 +1102,92 @@ Panel {
     readonly property bool streamMuted: node && node.audio ? node.audio.muted : false
     readonly property bool isActive: root.streamRepresentsPlayer(node, root.activeMediaPlayer)
 
+    contentPosition: "above"
+    contentSpacing: Style.space(2)
     hasCursor: root.cursorActive && root.focusSection === "streams" && root.selectedIndex === rowIndex
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(streamRow)
-    current: isActive
-    foreground: root.bar.foreground
-    fill: Style.panelHoverFill
-    currentFill: root.selectedFill
-    implicitHeight: streamColumn.implicitHeight + Style.spacing.xl
-
-    Column {
-      id: streamColumn
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      spacing: Style.space(2)
-
-      Row {
-        width: parent.width
-        spacing: Style.space(8)
-
-        Text {
-          id: streamMuteIcon
-          text: streamRow.streamMuted ? "󰝟" : "󰕾"
-          color: root.bar.foreground
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.title
-          width: Style.space(22)
-          horizontalAlignment: Text.AlignHCenter
-          anchors.verticalCenter: parent.verticalCenter
-          opacity: streamRow.streamMuted ? 0.5 : 1.0
-
-          MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              if (streamRow.node && streamRow.node.audio)
-                streamRow.node.audio.muted = !streamRow.node.audio.muted
-            }
-          }
-        }
-
-        Text {
-          text: root.streamLabel(streamRow.node)
-          color: root.bar.foreground
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: streamRow.isActive
-          elide: Text.ElideRight
-          width: parent.width - streamMuteIcon.width - streamPct.width - Style.space(16)
-          anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-          id: streamPct
-          text: Math.round(streamRow.streamVolume * 100) + "%"
-          color: Qt.darker(root.bar.foreground, 1.5)
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          width: Style.space(36)
-          horizontalAlignment: Text.AlignRight
-          anchors.verticalCenter: parent.verticalCenter
-          opacity: streamRow.streamMuted ? 0.5 : 1.0
-        }
-      }
-
-      PanelSlider {
-        bar: root.bar
-        width: parent.width
-        minimum: 0
-        maximum: 1.5
-        step: 0.05
-        value: streamRow.streamVolume
-        opacity: streamRow.streamMuted ? 0.5 : 1.0
-
-        onMoved: function(v) {
-          if (streamRow.node && streamRow.node.audio) streamRow.node.audio.volume = v
-        }
-        onRightClicked: {
-          if (streamRow.node && streamRow.node.audio)
-            streamRow.node.audio.muted = !streamRow.node.audio.muted
-        }
-      }
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      hoverEnabled: true
-      acceptedButtons: Qt.NoButton
-      propagateComposedEvents: true
-      onContainsMouseChanged: if (containsMouse) {
+    onHoveredChanged: {
+      if (hovered) {
         root.cursorActive = true
         root.focusSection = "streams"
         root.selectedIndex = streamRow.rowIndex
+      }
+    }
+
+    content: Item {
+      id: streamHeader
+
+      width: parent.width
+      implicitHeight: Math.max(streamMuteIcon.implicitHeight, streamLabel.implicitHeight, streamPct.implicitHeight)
+
+      Text {
+        id: streamMuteIcon
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(24)
+        horizontalAlignment: Text.AlignHCenter
+        text: streamRow.streamMuted ? "󰝟" : "󰕾"
+        color: root.bar.foreground
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.title
+        opacity: streamRow.streamMuted ? 0.5 : 1.0
+
+        MouseArea {
+          anchors.centerIn: parent
+          width: Style.space(22)
+          height: parent.height
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            if (streamRow.node && streamRow.node.audio)
+              streamRow.node.audio.muted = !streamRow.node.audio.muted
+          }
+        }
+      }
+
+      Text {
+        id: streamPct
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(36)
+        horizontalAlignment: Text.AlignRight
+        text: Math.round(streamRow.streamVolume * 100) + "%"
+        color: Style.tertiaryText(root.bar.foreground)
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.caption
+        font.bold: true
+        opacity: streamRow.streamMuted ? 0.5 : 1.0
+      }
+
+      Text {
+        id: streamLabel
+        anchors.left: streamMuteIcon.right
+        anchors.leftMargin: Style.space(8)
+        anchors.right: streamPct.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.streamLabel(streamRow.node)
+        color: root.bar.foreground
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: streamRow.isActive
+        elide: Text.ElideRight
+      }
+    }
+
+    slider: PanelSlider {
+      anchors.fill: parent
+      bar: root.bar
+      minimum: 0
+      maximum: 1.5
+      step: 0.05
+      value: streamVolume
+      sliderOpacity: streamMuted ? 0.5 : 1.0
+      onMoved: function(v) {
+        if (streamRow.node && streamRow.node.audio) streamRow.node.audio.volume = v
+      }
+      onRightClicked: {
+        if (streamRow.node && streamRow.node.audio)
+          streamRow.node.audio.muted = !streamRow.node.audio.muted
       }
     }
   }

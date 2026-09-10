@@ -21,7 +21,7 @@ forbid() {
 }
 
 require Ui/qmldir '^TooltipBubble 1\.0 TooltipBubble\.qml$'
-require Ui/TooltipBubble.qml 'radius: Style\.frameCornerRadius'
+require Ui/TooltipBubble.qml 'radius: Style\.cornerRadius'
 require Ui/TooltipBubble.qml 'fontSize: Style\.font\.bodySmall'
 require Ui/TooltipBubble.qml 'horizontalPadding: Style\.spacing\.controlPaddingX'
 require Ui/TooltipBubble.qml 'verticalPadding: Style\.spacing\.controlPaddingY'

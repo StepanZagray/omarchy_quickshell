@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Ui
 
 Item {
-    // Popup presentation source: omarchy_quickshell@0584eb5,
+    // Panel presentation source: omarchy_quickshell@0584eb5,
     // PowerMenuPopup.qml + QuickPowerBody.qml. Quattro retains command routing,
     // availability probes, focus, dismissal, and plugin lifecycle.
 
@@ -53,7 +53,7 @@ Item {
     }, {
         "glyph": "󰋊",
         "label": "HIBERNATE",
-        "letterSpacing": 0.25,
+        "letterSpacing": 0.2,
         "argv": ["systemctl", "hibernate"],
         "available": hibernateAvailable
     }, {

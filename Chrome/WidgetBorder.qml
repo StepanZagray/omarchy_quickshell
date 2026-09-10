@@ -3,10 +3,10 @@ import QtQuick.Shapes
 import QtQuick.Window
 import "../fx/Squircle.js" as Squircle
 
-// Shared outline for every frame-attached popup. Calendar, media, power, and
+// Shared outline for every frame-attached panel. Calendar, media, power, and
 // OSD all use the same sampled n=4 superellipse, vector stroke, and rail fades;
 // only the edge-attachment geometry changes. Geometry comes from a PocketHost
-// slot so each popup morphs independently.
+// slot so each panel morphs independently.
 //
 // The shadow is one ShaderEffect (shaders/pocketShadow.frag), not a set of
 // pieces: it evaluates the distance to the silhouette the frame actually paints
@@ -38,6 +38,9 @@ Item {
     readonly property bool attachBottomRight: pocket.attachBottom && pocket.attachRight
     readonly property bool attachRight: !attachBottomRight && pocket.attachRight
     readonly property bool attachLeft: pocket.attachLeft
+    // Glued to the bottom rail and to neither side — the vertical mirror of the
+    // default top pocket. Everything below reads as "top, upside down".
+    readonly property bool attachBottom: pocket.attachBottom && !attachBottomRight && !attachLeft
     readonly property real borderAlpha: pocket.borderAlpha
     readonly property color lineColor: Qt.rgba(frame.widgetBorderColor.r, frame.widgetBorderColor.g, frame.widgetBorderColor.b, borderAlpha)
     readonly property real shadowWidth: frame.widgetShadowWidth
@@ -57,7 +60,7 @@ Item {
     readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
     // Corner radii the pocket keeps. A corner standing on a rail is square — its
     // fillet is the shader's rounded union with the frame. Order TL, TR, BR, BL.
-    readonly property vector4d convexRadii: attachBottomRight ? Qt.vector4d(radius, 0, 0, 0) : attachRight ? Qt.vector4d(0, 0, 0, radius) : attachLeft ? Qt.vector4d(0, 0, radius, 0) : Qt.vector4d(0, 0, radius, radius)
+    readonly property vector4d convexRadii: attachBottomRight ? Qt.vector4d(radius, 0, 0, 0) : attachRight ? Qt.vector4d(0, 0, 0, radius) : attachLeft ? Qt.vector4d(0, 0, radius, 0) : attachBottom ? Qt.vector4d(radius, radius, 0, 0) : Qt.vector4d(0, 0, radius, radius)
     // The zone the shadow dissolves over, measured out from the pocket along the
     // rail. It matches the outline's own fade run, started half a join earlier,
     // so the two let go together instead of the shadow stopping on its own.
@@ -170,6 +173,18 @@ Item {
             border.appendCorner(points, R, B, r, 1, false);
             border.appendLine(points, R, T + joinR);
             border.appendCorner(points, R, T, joinR, 3, true);
+        } else if (border.attachBottom) {
+            // The top branch under a 180° rotation: rot 0↔2 and 1↔3, walked
+            // right to left along the bottom rail.
+            const bottomStartX = Math.min(border.frame.holeRight - border.frame.holeR, R + joinR);
+            border.appendLine(points, bottomStartX, B);
+            border.appendCorner(points, R, B, joinR, 2, true);
+            border.appendLine(points, R, border.widgetTop + r);
+            border.appendCorner(points, R, border.widgetTop, r, 0, false);
+            border.appendLine(points, L + r, border.widgetTop);
+            border.appendCorner(points, L, border.widgetTop, r, 3, false);
+            border.appendLine(points, L, B - joinR);
+            border.appendCorner(points, L, B, joinR, 1, true);
         } else {
             const topStartX = Math.max(border.frame.holeX + border.frame.holeR, L - joinR);
             border.appendLine(points, topStartX, T);
@@ -217,6 +232,11 @@ Item {
             const topEndX = R + joinR;
             segments.push(border.segment(false, T, topEndX, Math.min(border.frame.holeRight - border.frame.holeR, topEndX + fade), true));
             segments.push(border.segment(true, border.frame.holeX, B + r, Math.min(border.frame.holeBottom - border.frame.holeR, B + r + fade), true));
+        } else if (border.attachBottom) {
+            const bottomStartX = Math.max(border.frame.holeX + border.frame.holeR, L - joinR);
+            const bottomEndX = R + joinR;
+            segments.push(border.segment(false, B, Math.max(border.frame.holeX + border.frame.holeR, bottomStartX - fade), bottomStartX, false));
+            segments.push(border.segment(false, B, bottomEndX, Math.min(border.frame.holeRight - border.frame.holeR, bottomEndX + fade), true));
         } else {
             const topStartX = Math.max(border.frame.holeX + border.frame.holeR, L - joinR);
             const topEndX = R + joinR;
@@ -236,8 +256,10 @@ Item {
     ShaderEffect {
         id: shadowLayer
 
-        // Pocket rect, with a glued edge sitting on its rail.
-        readonly property real pocketTop: border.attachBottomRight ? border.widgetTop : border.widgetFullTop
+        // Pocket rect, with a glued edge sitting on its rail. `widgetTop` is the
+        // pocket's own top for every kind — for a top pocket that is the rail
+        // itself — so no attachment case is needed here.
+        readonly property real pocketTop: border.widgetTop
         // How far past the pocket anything can still be drawn: the shadow depth,
         // or the rail fade if that runs further.
         readonly property real spill: Math.max(border.shadowWidth, border.railFar) + 2

@@ -2,6 +2,7 @@ import QtQuick
 import QtQml.Models
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 import qs.Commons
 
@@ -294,6 +295,7 @@ ShellRoot {
 
       root: shell
       screen: modelData
+      targetScreen: modelData
       shellScreenName: modelData.name
     }
   }
@@ -562,6 +564,27 @@ ShellRoot {
     for (var k in openPanelIds) if (k !== id) next[k] = openPanelIds[k]
     openPanelIds = next
     return true
+  }
+
+  // True while a window is genuinely fullscreen on `screen`. This reads
+  // Hyprland's *internal* fullscreen state through the monitor's active
+  // workspace: SUPER+F sets it, while "tiled full screen"
+  // (omarchy-hyprland-window-tiled-fullscreen-toggle) deliberately leaves it
+  // at 0 and only tells the client it is fullscreen — so the bar stays for
+  // that one, as its name promises. Per screen on purpose: a video on one
+  // output must not strip the bar from the other.
+  //
+  // Track the monitor list as well as its workspace. monitorFor() is an
+  // invokable lookup: it does not notify a binding when Hyprland replaces a
+  // monitor while the Wayland screen remains alive (for example on wake).
+  function screenHasFullscreen(screen) {
+    if (!screen) return false
+    var monitor = Hyprland.monitors.values.find(function(candidate) {
+      return candidate.name === screen.name
+    })
+    if (!monitor) return false
+    var workspace = monitor.activeWorkspace
+    return !!workspace && workspace.hasFullscreen === true
   }
 
   function isPluginOpen(pluginId) {
@@ -1069,6 +1092,10 @@ ShellRoot {
 
     function debugBarGeometry(): string {
       return JSON.stringify(shell.bar && shell.bar.debugBarGeometry ? shell.bar.debugBarGeometry() : [])
+    }
+
+    function debugBarSurfaces(): string {
+      return JSON.stringify(shell.bar && shell.bar.debugBarSurfaces ? shell.bar.debugBarSurfaces() : [])
     }
 
     function summon(id: string, payloadJson: string): string {

@@ -372,7 +372,18 @@ Panel {
 
     function updateDisplays(displaysJson) {
         var parsed = Model.parseDisplays(displaysJson);
-        root.displays = parsed.displays;
+        // The focused display leads the list (stable order for the rest);
+        // selectedIndex indexes this same order, so keyboard nav follows along.
+        var focused = [];
+        var rest = [];
+        for (var i = 0; i < parsed.displays.length; i++) {
+            var display = parsed.displays[i];
+            if (display && display.focused)
+                focused.push(display);
+            else
+                rest.push(display);
+        }
+        root.displays = focused.concat(rest);
         root.enabledDisplayCount = parsed.enabledDisplayCount;
     }
 
@@ -625,8 +636,7 @@ Panel {
         anchors.fill: parent
         bar: root.bar
         text: Quickshell.screens.length > 1 ? "󰍺" : "󰍹"
-        iconOffsetX: -Style.space(1)
-        iconOffsetY: Style.space(1)
+        iconOffsetX: Quickshell.screens.length > 1 ? -Style.space(1) : 0
         onPressed: function(b) {
             root.toggle();
         }
@@ -706,60 +716,30 @@ Panel {
                     spacing: Style.space(14)
 
                     // ---------- Hero: display icon · title/status ----------
-                    Item {
+                    PanelHero {
+                        id: hero
+
                         width: parent.width
-                        implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
+                        title: "Display"
+                        meta: {
+                            if (root.brightnessAvailable)
+                                return root.brightnessName(
+                                    brightnessSliderRow.sliderItem && brightnessSliderRow.sliderItem.dragging
+                                        ? brightnessSliderRow.sliderItem.liveValue : root.brightnessPercent
+                                );
 
-                        Text {
-                            id: heroIcon
-
-                            text: root.displays.length > 1 ? "󰍺" : "󰍹"
-                            color: root.bar.foreground
-                            font.family: root.bar.fontFamily
-                            font.pixelSize: Style.font.display
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
+                            return "Fixed brightness";
                         }
-
-                        Column {
-                            id: heroLabels
-
-                            anchors.left: heroIcon.right
-                            anchors.leftMargin: Style.space(14)
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Style.space(2)
-
+                        foreground: root.bar.foreground
+                        fontFamily: root.bar.fontFamily
+                        iconComponent: Component {
                             Text {
-                                text: "Display"
+                                text: root.displays.length > 1 ? "󰍺" : "󰍹"
                                 color: root.bar.foreground
                                 font.family: root.bar.fontFamily
-                                font.pixelSize: Style.font.title
-                                font.bold: true
-                                elide: Text.ElideRight
-                                width: parent.width
+                                font.pixelSize: Style.font.display
                             }
-
-                            Text {
-                                id: heroLabel
-
-                                text: {
-                                    if (root.brightnessAvailable)
-                                        return root.brightnessName(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent).toUpperCase();
-
-                                    return "FIXED BRIGHTNESS";
-                                }
-                                color: Qt.darker(root.bar.foreground, 1.4)
-                                font.family: root.bar.fontFamily
-                                font.pixelSize: Style.font.caption
-                                font.bold: true
-                                font.letterSpacing: 1.2
-                                elide: Text.ElideRight
-                                width: parent.width
-                            }
-
                         }
-
                     }
 
                     // ---------- Brightness ----------
@@ -790,8 +770,9 @@ Panel {
                             Text {
                                 id: brightnessPercent
 
-                                text: Math.round(brightnessSlider.dragging ? brightnessSlider.liveValue : root.brightnessPercent) + "%"
-                                color: Qt.darker(root.bar.foreground, 1.4)
+                                text: Math.round(brightnessSliderRow.sliderItem && brightnessSliderRow.sliderItem.dragging
+                                                 ? brightnessSliderRow.sliderItem.liveValue : root.brightnessPercent) + "%"
+                                color: Style.tertiaryText(root.bar.foreground)
                                 font.family: root.bar.fontFamily
                                 font.pixelSize: Style.font.caption
                                 font.bold: true
@@ -802,28 +783,29 @@ Panel {
 
                         }
 
-                        CursorSurface {
-                            id: brightnessRow
+                        SliderRow {
+                            id: brightnessSliderRow
 
                             width: parent.width
-                            height: brightnessSlider.implicitHeight + Style.spacing.controlGap
                             hasCursor: root.cursorActive && root.focusSection === "brightness" && root.selectedIndex === -1
                             onHasCursorChanged: {
                                 if (hasCursor)
-                                    root.ensureCursorVisible(brightnessRow);
+                                    root.ensureCursorVisible(brightnessSliderRow);
 
                             }
-                            foreground: root.bar.foreground
-                            fill: Style.panelHoverFill
-                            outline: true
+                            onHoveredChanged: {
+                                if (hovered && !root.reflowingText) {
+                                    root.cursorActive = true;
+                                    root.focusSection = "brightness";
+                                    root.selectedIndex = -1;
+                                }
+                            }
 
-                            PanelSlider {
+                            slider: PanelSlider {
                                 id: brightnessSlider
 
-                                bar: root.bar
                                 anchors.fill: parent
-                                anchors.leftMargin: Style.space(6)
-                                anchors.rightMargin: Style.space(6)
+                                bar: root.bar
                                 minimum: 1
                                 maximum: 100
                                 step: 1
@@ -835,16 +817,6 @@ Panel {
                                 onReleased: function(v) {
                                     brightnessDebounce.stop();
                                     root.setBrightness(v);
-                                }
-                            }
-
-                            HoverHandler {
-                                onHoveredChanged: {
-                                    if (hovered && !root.reflowingText) {
-                                        root.cursorActive = true;
-                                        root.focusSection = "brightness";
-                                        root.selectedIndex = -1;
-                                    }
                                 }
                             }
 
@@ -878,8 +850,10 @@ Panel {
                             Text {
                                 id: textSizePx
 
-                                text: (textSizeSlider.dragging ? root.textSizeStops[Math.round(textSizeSlider.liveValue)] : root.displayedTextPx()) + "px"
-                                color: Qt.darker(root.bar.foreground, 1.4)
+                                text: (textSizeSliderRow.sliderItem && textSizeSliderRow.sliderItem.dragging
+                                       ? root.textSizeStops[Math.round(textSizeSliderRow.sliderItem.liveValue)]
+                                       : root.displayedTextPx()) + "px"
+                                color: Style.tertiaryText(root.bar.foreground)
                                 font.family: root.bar.fontFamily
                                 font.pixelSize: Style.font.caption
                                 font.bold: true
@@ -890,28 +864,29 @@ Panel {
 
                         }
 
-                        CursorSurface {
-                            id: textSizeRow
+                        SliderRow {
+                            id: textSizeSliderRow
 
                             width: parent.width
-                            height: textSizeSlider.implicitHeight + Style.spacing.controlGap
                             hasCursor: root.cursorActive && root.focusSection === "textsize" && root.selectedIndex === -1
                             onHasCursorChanged: {
                                 if (hasCursor)
-                                    root.ensureCursorVisible(textSizeRow);
+                                    root.ensureCursorVisible(textSizeSliderRow);
 
                             }
-                            foreground: root.bar.foreground
-                            fill: Style.panelHoverFill
-                            outline: true
+                            onHoveredChanged: {
+                                if (hovered && !root.reflowingText) {
+                                    root.cursorActive = true;
+                                    root.focusSection = "textsize";
+                                    root.selectedIndex = -1;
+                                }
+                            }
 
-                            PanelSlider {
+                            slider: PanelSlider {
                                 id: textSizeSlider
 
-                                bar: root.bar
                                 anchors.fill: parent
-                                anchors.leftMargin: Style.space(6)
-                                anchors.rightMargin: Style.space(6)
+                                bar: root.bar
                                 minimum: 0
                                 maximum: root.textSizeStops.length - 1
                                 step: 1
@@ -920,16 +895,6 @@ Panel {
                                 value: root.currentTextIndex()
                                 onReleased: function(v) {
                                     root.setTextSize(root.textSizeStops[Math.round(v)]);
-                                }
-                            }
-
-                            HoverHandler {
-                                onHoveredChanged: {
-                                    if (hovered && !root.reflowingText) {
-                                        root.cursorActive = true;
-                                        root.focusSection = "textsize";
-                                        root.selectedIndex = -1;
-                                    }
                                 }
                             }
 
@@ -968,7 +933,7 @@ Panel {
                                 text: root.focusedMonitor
                                 // Only worth naming when more than one display is in play.
                                 visible: root.focusedMonitor !== "" && root.enabledDisplayCount > 1
-                                color: Qt.darker(root.bar.foreground, 1.4)
+                                color: Style.tertiaryText(root.bar.foreground)
                                 font.family: root.bar.fontFamily
                                 font.pixelSize: Style.font.caption
                                 font.bold: true
@@ -1078,7 +1043,7 @@ Panel {
         }
     }
 
-    component MonitorRow: CursorSurface {
+    component MonitorRow: ListItem {
         id: monitorRow
 
         required property var display
@@ -1094,51 +1059,41 @@ Panel {
         }
         current: isFocused
         foreground: root.bar.foreground
-        fill: Style.hoverFillFor(root.bar.foreground, Color.accent)
-        currentFill: Style.selectedFillFor(root.bar.foreground, Color.accent)
-        implicitHeight: monitorInner.implicitHeight + Style.spacing.xl
+        implicitHeight: Math.max(monitorIcon.implicitHeight, monitorLabel.implicitHeight, monitorCheck.implicitHeight) + Style.spacing.xl
         opacity: canToggle ? 1 : 0.45
 
-        Row {
-            id: monitorInner
+        icon: Text {
+            id: monitorIcon
 
-            anchors.left: parent.left
-            anchors.right: parent.right
+            anchors.centerIn: parent
+            text: "󰍹"
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.title
+        }
+
+        content: Text {
+            id: monitorLabel
+
             anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Style.space(6)
-            anchors.rightMargin: Style.space(6)
-            spacing: Style.space(8)
+            width: parent.width
+            text: monitorRow.display.name + (monitorRow.display.focused ? " · focused" : "")
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+        }
 
-            Text {
-                text: "󰍹"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.title
-                width: Style.space(22)
-                horizontalAlignment: Text.AlignHCenter
-                anchors.verticalCenter: parent.verticalCenter
-            }
+        endIcon: Text {
+            id: monitorCheck
 
-            Text {
-                text: monitorRow.display.name + (monitorRow.display.focused ? " · focused" : "")
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
-                elide: Text.ElideRight
-                width: parent.width - Style.space(22) - Style.space(14) - Style.space(16)
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                text: monitorRow.display.enabled ? "󰄬" : ""
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.subtitle
-                width: Style.space(14)
-                horizontalAlignment: Text.AlignRight
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
+            anchors.centerIn: parent
+            width: Style.space(14)
+            horizontalAlignment: Text.AlignRight
+            text: monitorRow.display.enabled ? "󰄬" : ""
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.subtitle
         }
 
         MouseArea {

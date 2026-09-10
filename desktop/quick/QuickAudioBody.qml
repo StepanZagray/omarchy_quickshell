@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import "../fx"
+import qs.Ui
+import qs.Commons
 
 // Audio detail — mute toggle + volume slider + output sink picker.
 // PipeWire state and changes flow through Quickshell's native service.
@@ -63,14 +65,18 @@ Item {
         anchors.topMargin: 6
         spacing: 12
 
-        Item {
-            width: parent.width
-            height: 28
+        SliderRow {
+            id: audioSliderRow
 
-            QuickButton {
-                id: muteBtn
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            contentSpacing: Style.space(12)
+            foreground: body.root.ink
+            accent: body.root.seal
+            fill: Qt.rgba(body.root.ink.r, body.root.ink.g, body.root.ink.b, 0.06)
+            hasCursor: body.kbdIndex === 1
+            onHoveredChanged: if (hovered) body.kbdIndex = 1
+
+            leadingContent: QuickButton {
                 root: body.root
                 glyph: body.shell && body.shell.audioState.audioMuted
                        ? body.shell.icoMute
@@ -79,34 +85,26 @@ Item {
                 selected: body.kbdIndex === 0
                 onClicked: if (body.shell) body.shell.audioState.toggleMute()
             }
-            QuickSlider {
-                anchors.left: muteBtn.right
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 12
+
+            slider: QuickSlider {
+                anchors.fill: parent
                 root: body.root
                 value: body.shell ? body.shell.audioState.audioVol : 0
-                min: 0; max: 150
+                min: 0
+                max: 150
                 onCommitted: (v) => { if (body.shell) body.shell.audioState.setVolume(v); }
-                label: body.shell && body.shell.audioState.audioMuted ? "MUTED"
-                       : (body.shell ? body.shell.audioState.audioVol + "%" : "—")
+            }
+
+            trailingContent: Text {
+                text: body.shell && body.shell.audioState.audioMuted ? "MUTED"
+                      : (body.shell ? body.shell.audioState.audioVol + "%" : "—")
+                color: body.root.inkDeep
+                font.family: body.root.mono
+                font.pixelSize: 10
+                font.letterSpacing: 1.5
+                font.weight: Font.Medium
             }
         }
-
-        // Slider focus indicator (a thin underline under the track when
-        // kbdIndex === 1, since the QuickSlider doesn't have a selected
-        // prop of its own).
-        Rectangle {
-            visible: body.kbdIndex === 1
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 90
-            anchors.rightMargin: 60
-            height: 1
-            color: body.root.seal
-            opacity: 0.6
-        }
-
         Item {
             visible: body._sinks.length > 0
             width: parent.width

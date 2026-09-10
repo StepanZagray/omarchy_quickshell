@@ -12,7 +12,7 @@ BarWidget {
   moduleName: "omarchy.tray"
 
   property bool expanded: false
-  property bool managePopupOpen: false
+  property bool managePanelOpen: false
   property bool trayMenuOpen: false
   property var activeTrayItem: null
   property var activeTrayAnchor: null
@@ -40,7 +40,7 @@ BarWidget {
   // started in QApplication mode" in the shell log) and apps whose whole UI is
   // submenus, e.g. radiotray-ng's station list, were unusable. QsMenuEntry
   // inherits QsMenuHandle, so a child entry can feed a nested QsMenuOpener and
-  // render inside this popup instead of going through the platform. Each level
+  // render inside this panel instead of going through the platform. Each level
   // keeps its own live opener: a child entry is owned by its parent opener's
   // model, so collapsing the stack to a single opener would destroy the very
   // entry being displayed (submenu turns up empty).
@@ -110,7 +110,7 @@ BarWidget {
   }
 
   function close() {
-    managePopupOpen = false
+    managePanelOpen = false
     trayMenuOpen = false
   }
 
@@ -271,7 +271,7 @@ BarWidget {
           x: root.drawerExtent - root.revealExtent
           text: "\uf053"
           onPressed: function(button) {
-            if (button === Qt.RightButton) root.managePopupOpen = !root.managePopupOpen
+            if (button === Qt.RightButton) root.managePanelOpen = !root.managePanelOpen
           }
         }
 
@@ -354,7 +354,7 @@ BarWidget {
           text: "\uf053"
           textRotation: 90
           onPressed: function(button) {
-            if (button === Qt.RightButton) root.managePopupOpen = !root.managePopupOpen
+            if (button === Qt.RightButton) root.managePanelOpen = !root.managePanelOpen
           }
         }
 
@@ -395,14 +395,14 @@ BarWidget {
     }
   }
 
-  PopupCard {
-    id: managePopup
+  PanelCard {
+    id: managePanel
     anchorItem: root
     owner: root
     bar: root.bar
-    open: root.managePopupOpen
-    contentWidth: managePopup.fittedContentWidth(Style.space(300))
-    contentHeight: managePopup.fittedContentHeight(manageColumn.implicitHeight)
+    open: root.managePanelOpen
+    contentWidth: managePanel.fittedContentWidth(Style.space(300))
+    contentHeight: managePanel.fittedContentHeight(manageColumn.implicitHeight)
 
     Column {
       id: manageColumn
@@ -419,7 +419,7 @@ BarWidget {
 
       Text {
         text: "Pinned icons stay visible. Hidden icons never show."
-        color: Qt.darker(root.foreground, 1.4)
+        color: Style.tertiaryText(root.foreground)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
@@ -429,7 +429,7 @@ BarWidget {
       Text {
         visible: root.allItems.length === 0
         text: "No tray items reporting."
-        color: Qt.darker(root.foreground, 1.5)
+        color: Style.tertiaryText(root.foreground)
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
         font.italic: true
@@ -517,14 +517,14 @@ BarWidget {
     menu: root.activeTrayItem ? root.activeTrayItem.menu : null
   }
 
-  PopupCard {
-    id: trayMenuPopup
+  PanelCard {
+    id: trayMenuPanel
     anchorItem: root.activeTrayAnchor || root
     owner: root
     bar: root.bar
     open: root.trayMenuOpen
     // The card fades out over 140ms (visible stays true for that whole time --
-    // see PopupCard's own visible: open || card.opacity > 0), so resetting on
+    // see PanelCard's own visible: open || card.opacity > 0), so resetting on
     // "open" would swap a live submenu for the root menu mid-fade: a visible
     // flash, and a resize/reposition if the two have different geometry. Wait
     // for the fade to actually finish. Switching to a different tray item
@@ -532,8 +532,8 @@ BarWidget {
     onVisibleChanged: if (!visible) root.resetTrayMenu()
     padding: Style.space(8)
     borderColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
-    contentWidth: trayMenuPopup.fittedContentWidth(Style.space(232))
-    contentHeight: trayMenuPopup.fittedContentHeight(menuHeaderHeight + trayMenuColumn.implicitHeight, Style.space(420))
+    contentWidth: trayMenuPanel.fittedContentWidth(Style.space(232))
+    contentHeight: trayMenuPanel.fittedContentHeight(menuHeaderHeight + trayMenuColumn.implicitHeight, Style.space(420))
 
     // Column skips invisible children but keeps reporting their height, so
     // read the header's extent through its own visibility.
@@ -615,7 +615,7 @@ BarWidget {
             anchors.rightMargin: Style.space(10)
             anchors.verticalCenter: parent.verticalCenter
             height: 1
-            color: Color.popups.border
+            color: Color.panels.border
             opacity: 0.45
           }
         }
@@ -624,7 +624,7 @@ BarWidget {
       Flickable {
         id: trayMenuFlick
         width: trayMenuLayout.width
-        height: trayMenuLayout.height - trayMenuPopup.menuHeaderHeight
+        height: trayMenuLayout.height - trayMenuPanel.menuHeaderHeight
         contentWidth: width
         contentHeight: trayMenuColumn.implicitHeight
         clip: true
@@ -669,7 +669,7 @@ BarWidget {
                 anchors.rightMargin: Style.space(10)
                 anchors.verticalCenter: parent.verticalCenter
                 height: 1
-                color: Color.popups.border
+                color: Color.panels.border
                 opacity: 0.45
               }
 

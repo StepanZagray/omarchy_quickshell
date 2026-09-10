@@ -23,6 +23,10 @@ QtObject {
 
   function value(section, key) {
     var v = Color.shellValues[section + "." + key]
+    // Legacy fallback: themes in the wild still write [popups] for the panel
+    // surface section.
+    if ((v === undefined || v === null || String(v).length === 0) && section === "panels")
+      v = Color.shellValues["popups." + key]
     return (v === undefined || v === null) ? "" : v
   }
 

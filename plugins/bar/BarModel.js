@@ -145,7 +145,7 @@ function customModulePath(entry, home, configDir) {
 // A center module is mounted twice once an anchor is set: the copy that is
 // actually drawn, and a zero-size placeholder holding its place in the flow
 // beside the anchor. Panel routing has to pick the drawn one — it is the only
-// one that can anchor a popup, carry the open-panel mark, or be found again
+// one that can anchor a panel, carry the open-panel mark, or be found again
 // by switchPanelFrom — and fall back to the placeholder only when nothing is
 // on screen. The order the two are registered in is not stable across a live
 // bar reconfiguration, so picking the first match is not good enough.

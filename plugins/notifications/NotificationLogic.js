@@ -59,7 +59,7 @@ function glyphFromHints(hints) {
 
 // Shell command to run when the card is clicked, sent by
 // omarchy-notification-send --exec. Carrying the action as data means it
-// travels with the popup through the persistence files, so a toast restored
+// travels with the panel through the persistence files, so a toast restored
 // after a shell restart clicks through exactly like a live one. A libnotify
 // action can't: its sender is still waiting on an id from a server generation
 // that no longer exists.
@@ -92,30 +92,30 @@ function snapshotOf(notification, timestamp) {
   }
 }
 
-// Everything the popup card draws, and therefore everything an in-place
+// Everything the panel card draws, and therefore everything an in-place
 // update has to write through to the row and its file.
-var POPUP_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "exec", "urgency", "expireTimeout"]
+var PANEL_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "exec", "urgency", "expireTimeout"]
 
-function popupRoles() {
-  return POPUP_ROLES
+function panelRoles() {
+  return PANEL_ROLES
 }
 
 // Whether a refresh has anything to write. Each property a client updates
 // emits its own signal, and the catch-up refresh after a row is inserted
 // usually finds the object exactly as it was snapshotted — without this,
 // one update would rewrite the file several times over.
-function popupRowChanged(row, updated) {
+function panelRowChanged(row, updated) {
   var current = row || {}
   var next = updated || {}
-  for (var i = 0; i < POPUP_ROLES.length; i++) {
-    var role = POPUP_ROLES[i]
+  for (var i = 0; i < PANEL_ROLES.length; i++) {
+    var role = PANEL_ROLES[i]
     if (current[role] !== next[role]) return true
   }
   return false
 }
 
 // A client updating a notification through replaces_id keeps the identity of
-// the popup it took over: the file name is the timestamp and id the popup was
+// the panel it took over: the file name is the timestamp and id the panel was
 // first persisted under, and the restore, replace and archive paths all key
 // off that name. Only what the card draws comes from the updated object.
 function replacementSnapshot(notification, originalId, timestamp) {
@@ -163,29 +163,29 @@ function parseSettings(raw) {
   }
 }
 
-// ---------------------------------------------------- popup persistence
+// ---------------------------------------------------- panel persistence
 //
-// Each on-screen popup is mirrored to its own file under
+// Each on-screen panel is mirrored to its own file under
 // ~/.local/state/omarchy/notifications/ so toasts survive shell restarts
 // (e.g. the restart `omarchy-update` performs). The file exists exactly as
-// long as the popup is on screen: it is written when the toast appears and
+// long as the panel is on screen: it is written when the toast appears and
 // moved into the history/ subdirectory when the toast expires, is dismissed,
 // or its action is invoked. History is those moved files, newest last-10.
 
-function popupEntry(value, normalUrgency) {
+function panelEntry(value, normalUrgency) {
   var entry = historyEntry(value, normalUrgency)
   var expire = Number((value || {}).expireTimeout || 0)
   if (!isFinite(expire) || expire < 0) expire = 0
   entry.expireTimeout = expire
   // Absolute expiry deadline, set only when a restore resets a surviving
-  // popup's display lifetime. Kept out of the entry entirely when unset so
+  // panel's display lifetime. Kept out of the entry entirely when unset so
   // restored rows match the roles of freshly received ones.
   var deadline = Number((value || {}).deadline || 0)
   if (isFinite(deadline) && deadline > 0) entry.deadline = deadline
   return entry
 }
 
-function popupFileName(entry) {
+function panelFileName(entry) {
   return imageStem(entry) + ".json"
 }
 
@@ -220,7 +220,7 @@ function localImageFile(value) {
 // File-backed images redirect to their copy under imagesDir; dead image://
 // URLs drop to "" (the card falls back to the app icon). Already-redirected
 // values map onto themselves and produce no copy, keeping restores no-ops.
-function persistablePopup(entry, imagesDir) {
+function persistablePanel(entry, imagesDir) {
   var e = entry || {}
   var out = {}
   for (var key in e) out[key] = e[key]
@@ -241,13 +241,13 @@ function persistablePopup(entry, imagesDir) {
   return { entry: out, copies: copies }
 }
 
-function serializePopup(entry, normalUrgency) {
+function serializePanel(entry, normalUrgency) {
   // Compact (single-line) on purpose: restore cats every file together and
   // parses line by line, which only works when each file is one line.
-  return JSON.stringify(popupEntry(entry, normalUrgency))
+  return JSON.stringify(panelEntry(entry, normalUrgency))
 }
 
-// Parse the concatenation of every persisted popup file into entries,
+// Parse the concatenation of every persisted panel file into entries,
 // newest-first. Deliberately NO dedupe by originalId: ids restart from 1
 // with every server process, so two files sharing an id are usually
 // different generations — dropping the older one would silently discard a
@@ -255,7 +255,7 @@ function serializePopup(entry, normalUrgency) {
 // The one case that leaves a genuine duplicate (a crash between a
 // replacement's write and the replaced file's delete) merely re-shows a
 // superseded toast, which expires or is dismissed and cleans itself up.
-function parsePopupFiles(raw, normalUrgency) {
+function parsePanelFiles(raw, normalUrgency) {
   var lines = String(raw || "").split("\n")
   var entries = []
   for (var i = 0; i < lines.length; i++) {
@@ -263,7 +263,7 @@ function parsePopupFiles(raw, normalUrgency) {
     if (!line) continue
     try {
       var value = JSON.parse(line)
-      if (value && typeof value === "object") entries.push(popupEntry(value, normalUrgency))
+      if (value && typeof value === "object") entries.push(panelEntry(value, normalUrgency))
     } catch (e) {
       // A torn write from a crash mid-save — skip the line, keep the rest.
     }
@@ -272,13 +272,13 @@ function parsePopupFiles(raw, normalUrgency) {
   return entries
 }
 
-// A persisted popup whose lifetime already ran out would have expired on
+// A persisted panel whose lifetime already ran out would have expired on
 // screen had the shell kept running, so it is not restored. duration 0 means
-// the popup never expires (critical urgency) and always survives restarts.
+// the panel never expires (critical urgency) and always survives restarts.
 // A restore-reset deadline outranks the original timestamp: without it, a
 // second restart would judge a re-shown toast by a clock that no longer
 // governs its display and drop it while it is still on screen.
-function popupExpired(entry, duration, now) {
+function panelExpired(entry, duration, now) {
   var deadline = Number((entry || {}).deadline || 0)
   if (isFinite(deadline) && deadline > 0) return Number(now) >= deadline
   var lifetime = Number(duration || 0)
@@ -286,7 +286,7 @@ function popupExpired(entry, duration, now) {
   return (Number(now) - Number((entry || {}).timestamp || 0)) >= lifetime
 }
 
-function popupPlacement(barPosition, barClearance, gapsOut) {
+function panelPlacement(barPosition, barClearance, gapsOut) {
   var position = String(barPosition || "top")
   var clearance = Number(barClearance)
   var gap = Number(gapsOut)
@@ -305,7 +305,7 @@ function popupPlacement(barPosition, barClearance, gapsOut) {
 }
 
 // The archived files are the history. They are read back exactly like the
-// live popup files, then normalized into history rows: replaying a toast
+// live panel files, then normalized into history rows: replaying a toast
 // must not inherit the original's expire timeout or restore deadline, so it
 // gets the standard on-screen lifetime for its urgency instead.
 //
@@ -324,7 +324,7 @@ function historyRows(raw, liveRows, normalUrgency, limit) {
     for (var i = 0; i < rows.length; i++) {
       var entry = rows[i]
       if (!entry) continue
-      var key = popupFileName(entry)
+      var key = panelFileName(entry)
       if (seen[key]) continue
       seen[key] = true
       out.push(historyEntry(entry, normalUrgency))
@@ -332,7 +332,7 @@ function historyRows(raw, liveRows, normalUrgency, limit) {
   }
 
   collect(Array.isArray(liveRows) ? liveRows : [])
-  collect(parsePopupFiles(raw, normalUrgency))
+  collect(parsePanelFiles(raw, normalUrgency))
   out.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0) })
   return out.slice(0, max)
 }
@@ -349,20 +349,20 @@ if (typeof module !== "undefined") {
     execFromHints: execFromHints,
     shouldRenderCompactGlyph: shouldRenderCompactGlyph,
     snapshotOf: snapshotOf,
-    popupRoles: popupRoles,
-    popupRowChanged: popupRowChanged,
+    panelRoles: panelRoles,
+    panelRowChanged: panelRowChanged,
     replacementSnapshot: replacementSnapshot,
     historyEntry: historyEntry,
     parseSettings: parseSettings,
     historyRows: historyRows,
-    popupEntry: popupEntry,
-    popupFileName: popupFileName,
+    panelEntry: panelEntry,
+    panelFileName: panelFileName,
     imageStem: imageStem,
     localImageFile: localImageFile,
-    persistablePopup: persistablePopup,
-    serializePopup: serializePopup,
-    parsePopupFiles: parsePopupFiles,
-    popupExpired: popupExpired,
-    popupPlacement: popupPlacement
+    persistablePanel: persistablePanel,
+    serializePanel: serializePanel,
+    parsePanelFiles: parsePanelFiles,
+    panelExpired: panelExpired,
+    panelPlacement: panelPlacement
   }
 }

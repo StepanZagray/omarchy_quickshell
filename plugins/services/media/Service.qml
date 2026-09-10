@@ -25,6 +25,9 @@ Item {
     }
     return list
   }
+  // The node the active player is pushing audio through. Already bound by
+  // the PwObjectTracker below, so a peak monitor can attach to it directly.
+  readonly property var activeStream: MediaModel.playbackStreamFor(activePlayer, playbackStreams)
   readonly property var sourcePlayers: orderedSourcePlayers()
   readonly property var sourceCyclePlayers: orderedCycleSourcePlayers()
   readonly property var activePlayer: selectActivePlayer()

@@ -2,6 +2,7 @@
 // wash; hover, keyboard cursor, and focus use accent content and outline only.
 // This keeps the current value stronger than the user's temporary target.
 
+import "../fx"
 import QtQuick
 import qs.Commons
 
@@ -46,9 +47,8 @@ BorderSurface {
     readonly property bool targeted: hot || _showFocusRing
     readonly property bool filled: selected || active
     readonly property bool lit: filled || targeted
-    readonly property int animationDuration: shell && shell.chromeTheme
-        ? shell.chromeTheme.animationDuration : Style.animationDuration
-    readonly property color _litFill: Util.alpha(root.accent, 0.20)
+    readonly property int animationDuration: shell && shell.chromeTheme ? shell.chromeTheme.animationDuration : Style.animationDuration
+    readonly property color _litFill: Util.alpha(root.accent, 0.2)
     readonly property color _contentColor: root.lit ? root.accent : root.foreground
     property color _borderColor: root.lit ? root.accent : root.separator
     property real _borderWidth: root.lit ? 2 : 1
@@ -57,30 +57,44 @@ BorderSurface {
     readonly property real _reservedBorderBottom: bordered ? 2 : 0
     readonly property real _reservedBorderLeft: bordered ? 2 : 0
     readonly property real _reservedContentLeftInset: _reservedBorderLeft + leftPadding
+    // Neon glow hugging the border whenever the button is lit. Loaded on the
+    // first lit moment and kept, so resting buttons pay nothing and the fade
+    // out still has an item to run on.
+    property bool _glowAwake: false
 
     signal clicked()
     signal rightClicked()
     signal hovered(bool isHovered)
 
+    onLitChanged: {
+        if (lit) {
+            _glowAwake = true;
+        }
+    }
+    Component.onCompleted: {
+        if (lit) {
+            _glowAwake = true;
+        }
+    }
     leftPadding: horizontalPadding
     rightPadding: horizontalPadding
     topPadding: verticalPadding
     bottomPadding: verticalPadding
     activeFocusOnTab: focusable
     Keys.onReturnPressed: {
-        if (focusable) {
+        if (focusable)
             root.clicked();
-        }
+
     }
     Keys.onEnterPressed: {
-        if (focusable) {
+        if (focusable)
             root.clicked();
-        }
+
     }
     Keys.onSpacePressed: {
-        if (focusable) {
+        if (focusable)
             root.clicked();
-        }
+
     }
     // Reserve the largest border any visual state can paint. Otherwise a
     // borderless idle button grows by a pixel per side on hover/focus and
@@ -91,6 +105,34 @@ BorderSurface {
     radius: shell ? shell.contentCornerRadius : Style.cornerRadius
     color: root.filled ? root._litFill : (root.targeted ? "transparent" : root.background)
     borderSpec: bordered ? Border.flat(root._borderColor, root._borderWidth) : Border.none()
+
+    Loader {
+        anchors.fill: parent
+        // The signed-distance band spans both sides of the silhouette. Keep it
+        // above BorderSurface's fill so the inward half is not occluded, then
+        // lift the label above it to preserve the content contrast.
+        z: 1
+        active: root._glowAwake
+
+        sourceComponent: BorderGlow {
+            anchors.fill: parent
+            radius: root.radius
+            inset: root.paintInset
+            strokeWidth: root._borderWidth
+            color: root.accent
+            opacity: root.lit ? 1 : 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Math.round(root.animationDuration * 0.47)
+                    easing.type: Easing.OutCubic
+                }
+
+            }
+
+        }
+
+    }
 
     PanelToolTip {
         visible: root.tooltipText !== "" && mouseArea.containsMouse
@@ -104,6 +146,7 @@ BorderSurface {
     Row {
         id: row
 
+        z: 2
         anchors.verticalCenter: parent.verticalCenter
         anchors.left: root.leftAlign ? parent.left : undefined
         anchors.leftMargin: root.leftAlign ? root._reservedContentLeftInset : 0
@@ -174,6 +217,7 @@ BorderSurface {
         ColorAnimation {
             duration: root.animationDuration
         }
+
     }
 
     Behavior on _borderWidth {
@@ -181,6 +225,7 @@ BorderSurface {
             duration: root.animationDuration
             easing.type: Easing.InOutCubic
         }
+
     }
 
 }

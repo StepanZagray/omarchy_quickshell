@@ -73,7 +73,7 @@ BorderSurface {
             Text {
                 visible: root.description !== ""
                 text: root.description
-                color: Qt.darker(root.foreground, 1.5)
+                color: Style.tertiaryText(root.foreground)
                 font.family: root.fontFamily
                 font.pixelSize: root.descriptionSize
                 wrapMode: Text.WordWrap

@@ -356,7 +356,9 @@ function displayRow(items, itemOrder, checkedResults, entry, detail, score, sect
   return {
     itemId: entry.id,
     kind: entry.kind,
-    icon: entry.icon,
+    // Role name is `glyph`, not `icon`: the row delegate is a Ui/ListItem,
+    // whose `icon` is the leading slot, so a role of that name would shadow it.
+    glyph: entry.icon,
     iconFont: entry.iconFont || "",
     appIcon: entry.appIcon || "",
     appId: entry.appId || "",

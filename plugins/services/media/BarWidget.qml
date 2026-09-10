@@ -1,9 +1,9 @@
 import "../../../fx"
 import "MediaModel.js" as MediaModel
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Ui
 
@@ -23,22 +23,34 @@ BarWidget {
     readonly property string mediaIconFont: "JetBrainsMono Nerd Font"
     readonly property string mediaGlyph: playing ? "\uf04c" : (hasMedia ? "\uf04b" : "\uf001")
     readonly property var visualShell: bar && bar.shell ? bar.shell : null
+    // The node this player is actually pushing audio through. Service.qml
+    // already binds it with a PwObjectTracker, so the monitor can attach
+    // straight to it; when the player has no matching stream (a browser tab
+    // that has not started, a stale MPRIS entry) the monitor stays idle and
+    // the strip sits at rest rather than reporting somebody else's audio.
+    readonly property var mediaStream: mediaService ? mediaService.activeStream : null
+    // What the strip actually meters. Prefer the player's own stream; fall
+    // back to the sink when it cannot be matched — plenty of apps name their
+    // PipeWire stream nothing like their MPRIS identity, and metering total
+    // output (which can catch a notification chime) beats a strip that sits
+    // dead whenever the match misses.
+    readonly property var meteredNode: root.mediaStream || (Pipewire.ready ? Pipewire.defaultAudioSink : null)
     readonly property var visualTheme: visualShell && visualShell.chromeTheme ? visualShell.chromeTheme : fallbackVisualTheme
     readonly property real openPanelIndicatorWidth: indicatorRow.implicitWidth
-    property bool popupOpen: false
+    property bool panelOpen: false
     property bool popoutSwitchClosing: false
     // KeyboardPanel covers the bar while another panel is open and forwards
     // toolbar clicks through Bar.clickTargets. Keep this custom-painted media
     // button in that registry just like WidgetButton/BarIconButton instances.
     property var registeredBar: null
-    readonly property bool opened: popupOpen
+    readonly property bool opened: panelOpen
 
     function open() {
-        popupOpen = true;
+        panelOpen = true;
     }
 
     function close() {
-        popupOpen = false;
+        panelOpen = false;
     }
 
     function closeForPopoutSwitch() {
@@ -58,7 +70,7 @@ BarWidget {
         else if (button === Qt.MiddleButton)
             runAction("playPause");
         else
-            popupOpen = !popupOpen;
+            panelOpen = !panelOpen;
     }
 
     function runAction(action) {
@@ -87,13 +99,13 @@ BarWidget {
 
     }
 
-    // Popup presentation source: omarchy_quickshell@0584eb5, MediaPopup.qml.
+    // Panel presentation source: omarchy_quickshell@0584eb5, MediaPopup.qml.
     // MPRIS discovery and actions remain owned by Quattro's media service.
     moduleName: "omarchy.media"
     onBarChanged: syncClickRegistration()
     Component.onCompleted: {
         syncClickRegistration();
-        glowTransition.stopAt(popupOpen ? 1 : 0);
+        glowTransition.stopAt(panelOpen ? 1 : 0);
     }
     Component.onDestruction: {
         if (registeredBar && registeredBar.unregisterClickTarget)
@@ -103,8 +115,8 @@ BarWidget {
     visible: true
     implicitWidth: indicatorRow.implicitWidth + Style.space(14)
     implicitHeight: barSize
-    onPopupOpenChanged: {
-        if (popupOpen) {
+    onPanelOpenChanged: {
+        if (panelOpen) {
             glowTransition.open(glowTransition.phase < 0.001);
             Qt.callLater(artFrame.reloadCoverArt);
         } else {
@@ -121,7 +133,46 @@ BarWidget {
         readonly property int animationDuration: Style.animationDuration
     }
 
-    PopupContentTransition {
+    // Only runs while the panel is open: a peak monitor is a live PipeWire
+    // subscription, and the strip is the only thing that reads it.
+    // Service.qml binds the per-app streams; the sink needs its own tracker
+    // for the fallback path, and Quickshell tolerates an empty list.
+    PwObjectTracker {
+        objects: root.meteredNode ? [root.meteredNode] : []
+    }
+
+    PwNodePeakMonitor {
+        id: peakMonitor
+
+        node: root.meteredNode
+        // Only the PeakBands fallback reads this; keep the subscription
+        // closed while the real analyser is doing the work.
+        enabled: spectrumBands.failed && root.panelOpen && !!root.meteredNode
+    }
+
+    // The strip's band source. SpectrumBands is a real FFT of the default
+    // sink's monitor (bin/omarchy-spectrum), so each column is a measured
+    // frequency band. It runs only while the panel is open and something is
+    // playing; the analyser goes quiet on silence by itself.
+    SpectrumBands {
+        id: spectrumBands
+
+        bandCount: 26
+        running: root.panelOpen && root.hasMedia && root.playing
+    }
+
+    // Fallback only: if the analyser cannot run on this machine (no C
+    // compiler or pw-record), synthesise a silhouette from the peak monitor
+    // instead of showing a dead strip. Read Ui/PeakBands.qml before trusting
+    // that shape — the level is measured, the per-band detail is not.
+    PeakBands {
+        id: peakBands
+
+        level: spectrumBands.failed && peakMonitor.enabled && root.playing ? peakMonitor.peak : 0
+        running: spectrumBands.failed && root.panelOpen && root.hasMedia
+    }
+
+    PanelContentTransition {
         id: glowTransition
 
         // Keep the border's one-global-duration opening hold, but give the
@@ -176,8 +227,8 @@ BarWidget {
             anchors.fill: parent
             anchors.leftMargin: 0
             anchors.rightMargin: 0
-            anchors.topMargin: Style.space(2)
-            anchors.bottomMargin: Style.space(4)
+            anchors.topMargin: Style.space(3)
+            anchors.bottomMargin: Style.space(3)
             color: indicatorMouse.containsMouse ? Qt.rgba(root.visualTheme.ink.r, root.visualTheme.ink.g, root.visualTheme.ink.b, 0.08) : "transparent"
             radius: root.visualShell ? root.visualShell.contentCornerRadius : 16
             power: root.visualShell ? root.visualShell.contentCornerPower : 4
@@ -195,11 +246,14 @@ BarWidget {
         Row {
             id: indicatorRow
 
-            anchors.centerIn: indicatorSurface
+            anchors.horizontalCenter: indicatorSurface.horizontalCenter
+            // Placed, not center-anchored: see Ui/WidgetButton.qml.
+            y: indicatorSurface.y
+            height: indicatorSurface.height
             spacing: Style.space(5)
 
             OpticalGlyph {
-                anchors.verticalCenter: parent.verticalCenter
+                height: indicatorRow.height
                 text: root.mediaGlyph
                 color: root.playing ? root.visualTheme.accent : root.visualTheme.ink
                 fontFamily: root.mediaIconFont
@@ -209,7 +263,7 @@ BarWidget {
             }
 
             OpticalGlyph {
-                anchors.verticalCenter: parent.verticalCenter
+                height: indicatorRow.height
                 text: "MEDIA"
                 color: root.playing ? root.visualTheme.accent : root.visualTheme.ink
                 fontFamily: root.bar.fontFamily
@@ -270,17 +324,17 @@ BarWidget {
         anchorItem: root
         bar: root.bar
         owner: root
-        open: root.popupOpen
+        open: root.panelOpen
         focusTarget: keyCatcher
         alignToFrameRight: true
         frameAttachRight: true
         margin: popup.frameAttached && root.visualShell ? root.visualShell.chromeState.frameThickness : Style.gapsOut
         padding: 0
         paddingTop: Style.space(8)
-        paddingRight: -Style.space(4)
+        paddingRight: -Style.space(16)
         paddingBottom: Style.space(16)
         paddingLeft: -Style.space(2)
-        contentWidth: popup.fittedContentWidth(Style.space(448))
+        contentWidth: popup.fittedContentWidth(Style.space(428))
         contentHeight: popup.fittedContentHeight(Style.space(144))
 
         Item {
@@ -318,33 +372,17 @@ BarWidget {
                     Layout.preferredHeight: Style.space(144)
                     Layout.alignment: Qt.AlignTop | Qt.AlignLeft
 
-                    // Keep the high-opacity center of the blurred copy behind
-                    // the artwork. Only the soft tail reaches past artFrame,
-                    // avoiding a second, solid-looking squircle around it.
-                    ShaderEffectSource {
-                        id: glowSource
-
-                        anchors.fill: artFrame
-                        anchors.margins: Style.space(16)
-                        sourceItem: artFrame
-                        live: true
-                        visible: root.artUrl !== "" && coverArt.status === Image.Ready && glowTransition.phase > 0.0001
-                    }
-
-                    MultiEffect {
+                    ArtworkGlow {
                         id: artGlow
 
-                        anchors.fill: glowSource
-                        source: glowSource
-                        visible: glowSource.visible
-                        opacity: glowTransition.progress
-                        brightness: 0.35
-                        autoPaddingEnabled: true
-                        blurEnabled: true
-                        blur: 1
-                        blurMax: 64
-                        blurMultiplier: 0
-                        saturation: 0.5
+                        anchors.fill: artFrame
+                        sourceItem: artFrame
+                        radius: artFrame.effectiveRadius
+                        power: artFrame.power
+                        visible: root.artUrl !== "" && coverArt.status === Image.Ready && glowTransition.phase > 0.0001
+                        // Half strength: the strip below carries the same
+                        // glow, and two full-strength sources would fight.
+                        opacity: glowTransition.progress * 0.5
                     }
 
                     SquircleClipHost {
@@ -467,9 +505,40 @@ BarWidget {
                         font.letterSpacing: 1.5
                     }
 
+                    // The column's slack sits ABOVE the strip, so title and
+                    // artist stay one block at the top and the strip groups
+                    // with the transport row it reports on.
                     Item {
                         Layout.fillHeight: true
                         Layout.minimumHeight: 0
+                    }
+
+                    SoundVisualizer {
+                        id: levels
+
+                        // Design lab: tools/design-lab/pages/SoundVisualizerPage.qml
+                        // and pages/MediaPanelPage.qml.
+                        // ("02 mirror"): stems fanned about a centre axis.
+                        variant: "mirror"
+                        // Dials every pass together, so the falloff keeps its
+                        // shape and only its brightness changes.
+                        stemGlow: root.hasMedia ? glowTransition.progress * 0.7 : 0
+                        Layout.fillWidth: true
+                        // 44 keeps the mirror's axis and the ladder's rows on
+                        // whole pixels; the extra comes out of this column's
+                        // slack above the strip.
+                        Layout.preferredHeight: Style.space(44)
+                        // The cover fixes the row at 144px, so at a large font
+                        // scale the two text lines can crowd the column. Let
+                        // the strip give way rather than push the buttons out.
+                        Layout.minimumHeight: Style.space(14)
+                        Layout.maximumHeight: Style.space(44)
+                        Layout.bottomMargin: Style.space(2)
+                        foreground: root.visualTheme.ink
+                        accentHigh: root.visualTheme.accent
+                        levels: spectrumBands.failed ? peakBands.bands : spectrumBands.bands
+                        active: root.playing
+                        available: root.hasMedia
                     }
 
                     Row {

@@ -29,6 +29,10 @@ Item {
   property int failedAttempts: 0
   property string backgroundPath: ""
   property int backgroundVersion: 0
+  // The adopted lock composition — see plugins/lock/LockView.qml for the
+  // alternatives and tools/design-lab/pages/LockPage.qml to compare them.
+  // Held in one place so the preview cannot drift from the real lock.
+  readonly property string lockVariant: "stack"
   property string lastEvent: "init"
   property string lastEventAt: ""
   property bool strandedLock: false
@@ -278,6 +282,7 @@ Item {
       LockView {
         id: lockView
         anchors.fill: parent
+        variant: root.lockVariant
         backgroundPath: root.backgroundPath
         backgroundVersion: root.backgroundVersion
         fingerprintConfigured: root.fingerprintConfigured
@@ -308,6 +313,7 @@ Item {
 
     LockView {
       anchors.fill: parent
+      variant: root.lockVariant
       backgroundPath: root.backgroundPath
       backgroundVersion: root.backgroundVersion
       fingerprintConfigured: root.fingerprintConfigured

@@ -36,6 +36,7 @@ ShellRoot {
 
             root: shell
             screen: modelData
+            targetScreen: modelData
             shellScreenName: modelData.name
         }
     }
@@ -49,5 +50,11 @@ ShellRoot {
     Component.onCompleted: {
         if (Quickshell.env("OSD_REMORPH_VISUAL_OPEN") === "1")
             osd.show("volume", "", "67", "100", "", "0");
+
+        // The notice channel is independent of the system chip: opening both
+        // must put the volume chip bottom-right and the notice bottom-centre,
+        // with neither cancelling the other.
+        if (Quickshell.env("OSD_NOTICE_VISUAL_OPEN") === "1")
+            osd.show("\u{f14de}", "Launching Firefox", "", "100", "", "0");
     }
 }

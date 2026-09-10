@@ -12,7 +12,9 @@ Item {
   id: root
 
   required property var window
-  readonly property var screen: window ? window.screen : null
+  // Owners that park or unmap their native window supply the stable output
+  // from their Variants model so Qt's screen changes cannot retarget this watch.
+  property var screen: window ? window.screen : null
 
   // Fold into the window's binding: visible: <shown> && !guard.remapping
   property bool remapping: false

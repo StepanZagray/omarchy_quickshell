@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Date/time label for the bar, and the host for the calendar popup.
+// Date/time label for the bar, and the host for the calendar panel.
 //
 // Left click reveals the calendar — asking "what is the date?" is what a
 // click on a clock means — right click walks the common label formats, and
@@ -56,7 +56,7 @@ BarWidget {
     return Qt.formatDateTime(date, activeFormat.replace(/ww/g, Model.isoWeekLiteral(date.getFullYear(), date.getMonth(), date.getDate())))
   }
 
-  // ---- Calendar popup. Shape contract for shell.summon/hide/toggle
+  // ---- Calendar panel. Shape contract for shell.summon/hide/toggle
   //      routing: Bar.findPanelWidget requires open/close/opened on the
   //      bar-widget root.
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
@@ -149,7 +149,6 @@ BarWidget {
     fixedHeight: root.vertical ? root.verticalLines.length * Style.bar.iconSlot : -1
     leftMargin: 8
     rightMargin: 7
-    labelOffsetY: root.vertical ? 0 : Style.space(1)
     verticalPadding: 8.75
 
     onPressed: function(b) {
@@ -179,4 +178,6 @@ BarWidget {
       }
     }
   }
+
+  Component.onCompleted: refresh()
 }

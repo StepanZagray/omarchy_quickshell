@@ -13,6 +13,11 @@ Panel {
 
     id: root
 
+    // The lab supplies an in-memory service and disables command polling so
+    // connection transitions can be exercised without touching a real radio.
+    property var networking: Networking
+    property bool pollDetails: true
+
     // Live connection details from `ip` / /sys / iw.
     property var info: ({
     })
@@ -42,13 +47,45 @@ Panel {
     property int connectionPhraseIndex: 0
     readonly property var connectionPhrases: ["Wiring bits", "Handling packets", "Sorting frames", "Hauling bytes", "Routing crumbs", "Counting collisions", "Bending light"]
     readonly property string connectionPhrase: connectionPhrases[connectionPhraseIndex % connectionPhrases.length]
-    readonly property bool networkManagerAvailable: Networking.backend === NetworkBackendType.NetworkManager
-    readonly property var networkDevices: Networking.devices ? Networking.devices.values : []
+    readonly property bool networkManagerAvailable: networking.backend === NetworkBackendType.NetworkManager
+    readonly property var networkDevices: networking.devices ? networking.devices.values : []
     readonly property var wifiDevice: findDevice(DeviceType.Wifi)
     readonly property var wifiNetworkObjects: wifiDevice && wifiDevice.networks ? wifiDevice.networks.values : []
     readonly property var connectedWifiNetwork: findConnectedWifiNetwork()
-    property var wifiNetworks: []
+    // Read QObject properties inside a binding so snapshots track property
+    // changes, not just scans that replace the network object list. Delegates
+    // still receive primitives only, avoiding dangling WifiNetwork wrappers.
+    readonly property var wifiNetworks: Model.sortWifiRows(wifiNetworkObjects.map(Model.wifiRow).filter(function(row) { return row !== null; }))
     property bool scanning: false
+    // Captive-portal probe state, from `omarchy-network-portal`. NetworkManager
+    // re-checks connectivity only every connectivity.interval seconds (300 by
+    // default) and reports a portal that drops traffic as merely Limited, so
+    // waiting on it is how a sign-in page goes unoffered. `portalUrl` is the
+    // address the portal redirected the probe to, which beats the decoy URL.
+    // `signInChecks` counts fast re-probes owed: a few after a connection comes
+    // up (the first seconds of a lease answer nothing useful), and a few after
+    // handing the sign-in page to the browser, so the notice clears itself as
+    // soon as the sign-in lands.
+    property string portalVerdict: ""
+    property string portalUrl: ""
+    property int signInChecks: 0
+    // True from handing the page to the browser until the connection comes back
+    // clean or the re-checks run out. Only then does the banner say it is
+    // checking: a fresh connection re-probes too, and there the label would be
+    // hiding the action behind a progress report nobody asked for.
+    property bool signInLaunched: false
+    // Identity of the connection a verdict belongs to: a new network invalidates
+    // the old answer outright. Built from NetworkManager rather than from
+    // `info`, which only refreshes while the panel is open -- switching
+    // networks with the panel closed has to invalidate it too. The address is
+    // what separates two wired networks, or two APs answering to one SSID,
+    // which the name alone would blur into a single connection.
+    readonly property string connectionKey: kind + "/" + (kind === "wifi" && connectedWifiNetwork ? connectedWifiNetwork.name : "") + "/" + (activeDevice && activeDevice.address ? activeDevice.address : "")
+    // Bumped by every connection change. A probe stamps it at launch, so a
+    // result that arrives after a reconnect is dropped even when the network
+    // it describes has the same name and address as the current one.
+    property int connectionEpoch: 0
+    property int portalProbeEpoch: -1
     property bool wifiStationAvailable: false
     property string dnsProvider: ""
     property string pendingDnsProvider: ""
@@ -103,14 +140,20 @@ Panel {
     // radio to switch. On a wired box it would otherwise sit there reading
     // "off" beside a perfectly live Ethernet connection.
     readonly property bool canToggleWifi: networkManagerAvailable && wifiStationAvailable
-    readonly property int qrHeaderIndex: canShareWifi ? 0 : -1
-    readonly property int speedHeaderIndex: canRunSpeedTest ? (canShareWifi ? 1 : 0) : -1
-    readonly property int toggleHeaderIndex: canToggleWifi ? (canShareWifi ? 1 : 0) + (canRunSpeedTest ? 1 : 0) : -1
-    readonly property int headerActionCount: (canShareWifi ? 1 : 0) + (canRunSpeedTest ? 1 : 0) + (canToggleWifi ? 1 : 0)
+    // Hero actions, left to right. Sign-in leads: while a portal is holding the
+    // connection it is the one thing the user has to do next. It keeps its
+    // index when it renders as the wide banner instead of a glyph, so the
+    // keyboard cursor lands on whichever form is on screen.
+    readonly property int registerHeaderIndex: canSignIn ? 0 : -1
+    readonly property int qrHeaderIndex: canShareWifi ? (canSignIn ? 1 : 0) : -1
+    readonly property int speedHeaderIndex: canRunSpeedTest ? (canSignIn ? 1 : 0) + (canShareWifi ? 1 : 0) : -1
+    readonly property int toggleHeaderIndex: canToggleWifi ? (canSignIn ? 1 : 0) + (canShareWifi ? 1 : 0) + (canRunSpeedTest ? 1 : 0) : -1
+    readonly property int headerActionCount: (canSignIn ? 1 : 0) + (canShareWifi ? 1 : 0) + (canRunSpeedTest ? 1 : 0) + (canToggleWifi ? 1 : 0)
+    readonly property bool registerHeaderHasCursor: cursorActive && focusSection === "header" && headerIndex === registerHeaderIndex
     readonly property bool qrHeaderHasCursor: cursorActive && focusSection === "header" && headerIndex === qrHeaderIndex
     readonly property bool speedHeaderHasCursor: cursorActive && focusSection === "header" && headerIndex === speedHeaderIndex
     readonly property bool toggleHeaderHasCursor: cursorActive && focusSection === "header" && headerIndex === toggleHeaderIndex
-    readonly property string toggleHint: Networking.wifiEnabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
+    readonly property string toggleHint: networking.wifiEnabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
     readonly property var dnsProviders: ["DHCP", "Cloudflare", "Google", "Custom"]
     property int dnsIndex: 0
     // ["2.4", "5", ...], or empty when there is nothing to choose between.
@@ -144,9 +187,7 @@ Panel {
     // panel, located via `focusSection` + (`headerIndex` | `dnsIndex` |
     // `selectedIndex`). Mouse hover and keyboard nav both mutate this state
     // at the root; items never read containsMouse for visuals. See
-    // CursorSurface for the shared chrome shared by rows and pills.
-    readonly property color hoverFill: bar ? Style.hoverFillFor(bar.foreground, Color.accent) : "transparent"
-    readonly property color selectedFill: bar ? Style.selectedFillFor(bar.foreground, Color.accent) : "transparent"
+    // ListItem for the shared chrome shared by rows and pills.
     // scannerEnabled lives on the shared WifiDevice, which has no reference
     // counting, and a bar widget is instantiated once per monitor. Tracking the
     // device this instance turned scanning on for keeps the release correct when
@@ -166,8 +207,38 @@ Panel {
 
         return "disconnected";
     }
+    readonly property var activeDevice: kind === "ethernet" ? wiredDevice : (kind === "wifi" ? wifiDevice : null)
     readonly property int signalStrength: connectedWifiNetwork ? Math.round((connectedWifiNetwork.signalStrength || 0) * 100) : -1
     readonly property string icon: Model.connectionIcon(kind, signalStrength)
+    readonly property bool isOpenWifi: !!connectedWifiNetwork && !isProtected(connectedWifiNetwork.security)
+    readonly property bool linkUp: kind !== "disconnected"
+    // NetworkManager's connectivity enum as plain values, so the Model.js
+    // helpers stay pure JS and Node-testable.
+    readonly property var connectivityStates: ({
+        "None": NetworkConnectivity.None,
+        "Portal": NetworkConnectivity.Portal,
+        "Limited": NetworkConnectivity.Limited,
+        "Full": NetworkConnectivity.Full
+    })
+    readonly property string nmInternetStatus: Model.nmInternetStatus(networking.connectivity, connectivityStates)
+    // "online" | "portal" | "offline" | "unknown", the probe outranking
+    // NetworkManager once it has a verdict for this connection.
+    readonly property string internetStatus: Model.internetStatus(linkUp, nmInternetStatus, portalVerdict)
+    readonly property bool requiresRegistration: internetStatus === "portal"
+    readonly property bool internetUnreachable: linkUp && internetStatus === "offline"
+    readonly property bool signInUrgent: requiresRegistration || internetUnreachable
+    // Neither source is authoritative, so a disagreement is not a tie to sit on:
+    // it keeps the probe polling and makes NetworkManager check again.
+    readonly property bool internetSourcesDisagree: portalVerdict !== "" && nmInternetStatus !== "unknown" && portalVerdict !== nmInternetStatus
+    // Exactly the condition portalRecheck runs under, so the banner only claims
+    // to be checking while something actually is.
+    readonly property bool signInChecking: signInLaunched && signInChecks > 0 && pollDetails && linkUp
+    // Only where registration is the answer: a portal holding the connection,
+    // or a link that carries nothing (which is what a portal that swallows
+    // traffic instead of redirecting looks like). A connection that works has
+    // no sign-in page worth offering, and the button would be noise on it.
+    readonly property bool canSignIn: signInUrgent
+    readonly property string internetNotice: Model.internetNotice(linkUp, internetStatus, isOpenWifi)
 
     // Centralized close so callers can't forget to drop the passphrase prompt.
     function close() {
@@ -199,19 +270,75 @@ Panel {
         if (!networkManagerAvailable)
             return ;
 
-        Networking.wifiEnabled = !Networking.wifiEnabled;
+        networking.wifiEnabled = !networking.wifiEnabled;
         Qt.callLater(function() {
             root.refresh(true);
         });
     }
 
     function activateHeader() {
-        if (headerIndex === qrHeaderIndex)
+        if (headerIndex === registerHeaderIndex)
+            openRegistration();
+        else if (headerIndex === qrHeaderIndex)
             summonWifiQr();
         else if (headerIndex === speedHeaderIndex)
             summonSpeedTest();
         else if (headerIndex === toggleHeaderIndex)
             toggleNetwork();
+    }
+
+    // Hand the sign-in page to the browser, preferring the address the portal
+    // redirected the probe to. The panel stays open and re-probes on a short
+    // cycle, so the notice clears itself once the sign-in lands rather than
+    // waiting on NetworkManager's next scheduled check.
+    function openRegistration() {
+        if (!canSignIn)
+            return ;
+
+        Quickshell.execDetached(Model.registrationCommand(portalUrl));
+        signInChecks = 4;
+        signInLaunched = true;
+    }
+
+    // Returns whether a probe actually started, so a caller spending a limited
+    // budget of re-checks does not spend one on a no-op. `kind` is read rather
+    // than `linkUp` because this also runs from connectionKey's change handler,
+    // where a property one derivation further out still holds its old value.
+    function probePortal() {
+        if (!pollDetails || kind === "disconnected" || portalProc.running)
+            return false;
+
+        portalProbeEpoch = connectionEpoch;
+        portalProc.running = true;
+        return true;
+    }
+
+    function updatePortal(raw) {
+        var next = Model.parsePortalProbe(raw);
+        // No verdict means the probe could not run at all (no curl, say). The
+        // last answer stands rather than flapping the panel back to unknown.
+        if (next.state === "" || portalProbeEpoch !== connectionEpoch)
+            return ;
+
+        portalVerdict = next.state;
+        portalUrl = next.url;
+        // Only a clean answer ends the re-check run. A portal that swallows
+        // traffic instead of redirecting reads as "offline", and stopping on
+        // that would abandon the user mid sign-in -- which is the one moment
+        // the fast cycle exists for.
+        if (next.state === "online") {
+            signInChecks = 0;
+            signInLaunched = false;
+        }
+
+        // NetworkManager's answer may be minutes old -- a sign-in that just
+        // landed in the browser is exactly when it is most out of date. Make it
+        // look again rather than leaving the panel to arbitrate between two
+        // sources that no longer agree. Compared against the fresh verdict in
+        // hand, not the derived property, which has not caught up yet.
+        if (next.state !== nmInternetStatus && nmInternetStatus !== "unknown" && networking.checkConnectivity)
+            networking.checkConnectivity();
+
     }
 
     function setHeaderCursor(index) {
@@ -302,8 +429,24 @@ Panel {
         wifiActionFocused = false;
     }
 
+    // Any saved network can be forgotten, including the one in use and the open
+    // ones. Forgetting was previously reachable only for protected networks that
+    // were not connected, which left exactly the café and hotel networks -- the
+    // ones worth removing -- stuck in the saved list for good.
     function canForgetNetwork(net) {
-        return !!(net && net.known && isProtected(net.security) && !net.connected);
+        return !!(net && net.known);
+    }
+
+    // `x` on the highlighted row, without stepping into its end slot first.
+    // Same key the bluetooth panel uses to drop a device.
+    function forgetSelected() {
+        if (busy || focusSection !== "wifi" || selectedIndex < 0 || selectedIndex >= wifiNetworks.length)
+            return ;
+
+        var net = wifiNetworks[selectedIndex];
+        if (canForgetNetwork(net))
+            forget(net);
+
     }
 
     function canShareNetwork(net) {
@@ -389,17 +532,20 @@ Panel {
         if (scanWifi === undefined)
             scanWifi = false;
 
-        if (!detailsProc.running)
+        if (pollDetails && !detailsProc.running)
             detailsProc.running = true;
 
-        if (!dnsProc.running) {
+        if (pollDetails && !dnsProc.running) {
             dnsProc.command = ["bash", "-c", root.dnsCommand("")];
             dnsProc.running = true;
         }
-        if (!bandProc.running) {
+        if (pollDetails && !bandProc.running) {
             bandProc.command = ["omarchy-network-band"];
             bandProc.running = true;
         }
+        // Every "look again" path lands here, the r key included, so a stale
+        // sign-in verdict is always one keystroke from being re-checked.
+        probePortal();
         // A closed panel has no nearby-network list to fill, and bare refresh()
         // reaches here from action completion, timeouts and construction.
         if (opened && wifiDevice) {
@@ -520,7 +666,6 @@ Panel {
     }
 
     function syncWifiNetworks() {
-        var nets = [];
         var networks = wifiNetworkObjects || [];
         for (var i = 0; i < networks.length; i++) {
             var network = networks[i];
@@ -528,12 +673,7 @@ Panel {
                 continue;
 
             checkActionCompletion(network);
-            var row = Model.wifiRow(network);
-            if (row)
-                nets.push(row);
-
         }
-        wifiNetworks = Model.sortWifiRows(nets);
         wifiStationAvailable = !!wifiDevice;
         scanning = false;
     }
@@ -618,7 +758,7 @@ Panel {
     }
 
     function isProtected(security) {
-        return Model.isProtected(security, WifiSecurityType.Open);
+        return Model.isProtected(security, WifiSecurityType.Open, WifiSecurityType.Owe);
     }
 
     function openPasswordPrompt(ssid) {
@@ -627,6 +767,16 @@ Panel {
             identityText = "";
         }
         passwordSsid = ssid;
+    }
+
+    function revealPasswordEditor() {
+        if (!opened || passwordSsid === "")
+            return;
+        var index = wifiIndexForSsid(passwordSsid);
+        if (index >= 0) {
+            networkList.forceLayout();
+            networkList.positionViewAtIndex(index, ListView.Contain);
+        }
     }
 
     function networkForSsid(ssid) {
@@ -657,11 +807,11 @@ Panel {
         actionKind = kind;
         failureSsid = "";
         failureReason = "";
-        callback(network);
         // Safety net: if onExited never fires (process death, signal handler
         // throws, etc.), clear the busy state so the row doesn't get stuck on
         // "Connecting…" / "Disconnecting…" forever.
         actionTimeout.restart();
+        callback(network);
     }
 
     function clearNetworkAction() {
@@ -682,14 +832,14 @@ Panel {
 
         actionTimeout.stop();
         failureSsid = actionSsid;
-        failureReason = networkFailureReason(reason);
+        failureReason = networkFailureReason(reason, isProtected(network.security));
         actionSsid = "";
         actionKind = "";
         refresh();
     }
 
-    function networkFailureReason(reason) {
-        return Model.networkFailureReason(reason, connectionFailReasons);
+    function networkFailureReason(reason, protectedNetwork) {
+        return Model.networkFailureReason(reason, connectionFailReasons, protectedNetwork);
     }
 
     function shouldRepromptPassphrase(reason, isProtected) {
@@ -763,6 +913,18 @@ Panel {
     // permits — needed for the toggleNetwork method below.
     manageIpc: false
     onHeaderActionCountChanged: clampHeaderIndex()
+    // Sign-in occupies index 0, so every other action shifts when it appears or
+    // goes. Carry the cursor with the action it was on: clamping alone would
+    // leave it on whichever action inherited the number, and Enter would fire
+    // the wrong one.
+    // No clamp here: `headerActionCount` still holds its previous value at this
+    // point, and clamping against it would undo the shift. Its own change
+    // handler clamps a moment later, once it has caught up.
+    onCanSignInChanged: {
+        if (focusSection === "header")
+            headerIndex = Math.max(0, headerIndex + (canSignIn ? 1 : -1));
+
+    }
     // Availability shifts as scans land, so the option list can shrink out from
     // under the cursor. Clamp the index and evacuate the section before it
     // disappears, or the panel is left highlighting nothing.
@@ -820,11 +982,40 @@ Panel {
             setScannerEnabled(false);
         }
     }
+    // The portal, or the absence of one, belonged to the network we just left.
+    // `kind` reads fresh here because connectionKey is built from it; `linkUp`
+    // would still describe the previous connection.
+    onConnectionKeyChanged: {
+        connectionEpoch++;
+        portalVerdict = "";
+        portalUrl = "";
+        signInLaunched = false;
+        signInChecks = 0;
+        if (kind === "disconnected")
+            return ;
+
+        // A portal is indistinguishable from a half-finished DHCP lease for the
+        // first seconds of a connection, so let it settle before asking, then
+        // ask a few more times.
+        signInChecks = 3;
+        portalSettle.restart();
+        // NetworkManager's connectivity is machine-wide and up to
+        // connectivity.interval seconds old, so the verdict the panel falls back
+        // to meanwhile can still be describing the network we just left.
+        if (networking.checkConnectivity)
+            networking.checkConnectivity();
+
+    }
     // When the passphrase prompt closes (Esc / Cancel / success) restore
     // focus to the keyCatcher so j/k/Enter resume working without a click.
-    // The KeyboardPanel's focusTarget covers initial popup-open; this handles
+    // The KeyboardPanel's focusTarget covers initial panel-open; this handles
     // the inline-editor case where focus was handed off to a child.
     onPasswordSsidChanged: {
+        if (passwordSsid !== "" && opened) {
+            // Opening the editor changes the row height after currentIndex
+            // has already scrolled to it. Reveal the expanded row too.
+            Qt.callLater(root.revealPasswordEditor);
+        }
         if (passwordSsid === "" && opened) {
             passwordText = "";
             Qt.callLater(function() {
@@ -838,6 +1029,9 @@ Panel {
     // If the list empties (station gone, e.g. wifi off), bounce the cursor
     // back to the DNS row so the panel doesn't end up with no cursor at all.
     onWifiNetworksChanged: {
+        // Defer completion until the backend's related properties settle. This
+        // also covers networks outside ListView's instantiated delegates.
+        Qt.callLater(root.syncWifiNetworks);
         if (wifiNetworks.length === 0) {
             selectedIndex = -1;
             wifiActionFocused = false;
@@ -866,6 +1060,23 @@ Panel {
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
     Component.onCompleted: refresh()
+
+    Connections {
+        // Action ownership outlives row virtualization and scan reordering.
+        target: root.actionKind !== "" ? root.networkForSsid(root.actionSsid) : null
+
+        function onConnectionFailed(reason) {
+            var network = root.networkForSsid(root.actionSsid);
+            if (!network)
+                return;
+            var ssid = network.name;
+            var reprompt = root.actionKind === "connect"
+                && root.shouldRepromptPassphrase(reason, root.isProtected(network.security));
+            root.failNetworkAction(network, reason);
+            if (reprompt)
+                root.openPasswordPrompt(ssid);
+        }
+    }
 
     IpcHandler {
         function open() {
@@ -903,6 +1114,7 @@ Panel {
         }
 
         target: "omarchy.network"
+        enabled: root.networking === Networking
     }
 
     // Creates and activates the 802.1X profile (see Model.enterpriseConnectScript).
@@ -930,6 +1142,75 @@ Panel {
             onStreamFinished: root.updateDetails(text)
         }
 
+    }
+
+    // Asks the network itself, rather than waiting for NetworkManager to get
+    // around to asking. Prints `state` and, for a portal, the `url` it was
+    // redirected to.
+    Process {
+        id: portalProc
+
+        command: ["omarchy-network-portal"]
+
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.updatePortal(text)
+        }
+
+    }
+
+    Timer {
+        id: portalPoll
+
+        // Fast while the panel is open, because that is when someone is waiting
+        // on the answer. Slow but never stopped while a problem stands, so the
+        // bar badge clears itself after a sign-in lands in the browser instead
+        // of surviving until the panel is opened again.
+        interval: root.opened ? 15000 : 60000
+        repeat: true
+        running: root.pollDetails && root.linkUp && (root.opened || root.signInUrgent || root.internetSourcesDisagree)
+        onTriggered: root.probePortal()
+    }
+
+    Timer {
+        id: portalSettle
+
+        // Long enough for a lease and a DNS server to exist. A probe fired into
+        // that gap would publish "no internet" about a connection that is merely
+        // young.
+        interval: 2500
+        repeat: false
+        onTriggered: root.probePortal()
+    }
+
+    Timer {
+        id: portalRecheck
+
+        interval: 5000
+        repeat: true
+        running: root.signInChecks > 0 && root.pollDetails && root.linkUp
+        onTriggered: {
+            // A tick that found a probe already in flight has spent nothing.
+            if (!root.probePortal())
+                return ;
+
+            root.signInChecks--;
+            if (root.signInChecks === 0)
+                root.signInLaunched = false;
+
+        }
+    }
+
+    Timer {
+        id: portalWatchdog
+
+        // Two check hosts at six seconds each, plus slack. A probe outliving
+        // that is wedged, and a Process left `running` would retire this
+        // instance's probing for good.
+        interval: 20000
+        repeat: false
+        running: portalProc.running
+        onTriggered: portalProc.running = false
     }
 
     Timer {
@@ -980,7 +1261,7 @@ Panel {
 
         interval: 4000
         repeat: true
-        running: root.opened
+        running: root.opened && root.pollDetails
         onTriggered: {
             if (bandProc.running)
                 return ;
@@ -1036,7 +1317,7 @@ Panel {
 
         interval: 1500
         repeat: true
-        running: root.opened
+        running: root.opened && root.pollDetails
         onTriggered: {
             if (!detailsProc.running)
                 detailsProc.running = true;
@@ -1048,7 +1329,7 @@ Panel {
         id: connectionPhraseTimer
 
         interval: 2800
-        running: root.opened && (root.info.type === "ethernet" || (root.info.type === "wifi" && root.canDisconnect))
+        running: root.opened && root.internetNotice === "" && (root.info.type === "ethernet" || (root.info.type === "wifi" && root.canDisconnect))
         repeat: true
         onTriggered: connectionPhraseSwap.restart()
     }
@@ -1080,7 +1361,14 @@ Panel {
 
     Connections {
         function onInfoChanged() {
-            if (!(root.info.type === "ethernet" || (root.info.type === "wifi" && root.canDisconnect))) {
+            if (root.internetNotice !== "" || !(root.info.type === "ethernet" || (root.info.type === "wifi" && root.canDisconnect))) {
+                connectionPhraseSwap.stop();
+                heroMeta.opacity = 1;
+            }
+        }
+
+        function onInternetNoticeChanged() {
+            if (root.internetNotice !== "") {
                 connectionPhraseSwap.stop();
                 heroMeta.opacity = 1;
             }
@@ -1117,6 +1405,31 @@ Panel {
         }
     }
 
+    Component {
+        id: registrationIcon
+
+        Item {
+            OpticalGlyph {
+                anchors.fill: parent
+                text: root.icon
+                color: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                fontSize: Style.bar.iconFont
+                centerPaintedVertically: true
+            }
+
+            Text {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                text: "!"
+                color: root.bar.urgent
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+            }
+        }
+    }
+
     BarIconButton {
         // open() is enough: onOpenedChanged runs refresh(true), which defers the
         // PHY scan past the first frame. The bare refresh() that used to follow
@@ -1128,6 +1441,20 @@ Panel {
         anchors.fill: parent
         bar: root.bar
         text: root.icon
+        active: root.signInUrgent
+        iconComponent: root.signInUrgent ? registrationIcon : null
+        tooltipText: {
+            const trouble = Model.barTroubleHint(root.internetStatus);
+            if (root.linkUp && trouble !== "") {
+                const name = root.info.ssid || (root.connectedWifiNetwork ? root.connectedWifiNetwork.name : (root.kind === "ethernet" ? "Ethernet" : "Wi-Fi"));
+                return name + " · " + trouble;
+            }
+            if (root.kind === "ethernet")
+                return "Ethernet";
+            if (root.kind === "wifi")
+                return (root.info.ssid || "Wi-Fi") + " · " + root.signalStrength + "%";
+            return "Offline";
+        }
         iconOffsetX: -Style.space(1)
         onPressed: function(b) {
             if (root.opened)
@@ -1137,7 +1464,7 @@ Panel {
         }
     }
 
-    // Keyboard-driven popup anchored to the bar widget icon. The shared
+    // Keyboard-driven panel anchored to the bar widget icon. The shared
     // KeyboardPanel handles the layer-shell PanelWindow scaffolding
     // (focus priming on open, screen binding, anchored-to-icon positioning,
     // outside-click via an overlay MouseArea + Region mask that lets the bar
@@ -1253,6 +1580,7 @@ Panel {
                         root.activateSelected();
                 }
             }
+            onDeleteRequested: root.forgetSelected()
             onCloseRequested: root.close()
             onTabRequested: function(direction) {
                 root.switchPanel(direction);
@@ -1333,7 +1661,7 @@ Panel {
                             id: powerSwitch
 
                             visible: root.canToggleWifi
-                            checked: Networking.wifiEnabled
+                            checked: root.networking.wifiEnabled
                             hasCursor: root.toggleHeaderHasCursor
                             foreground: root.bar.foreground
                             Layout.alignment: Qt.AlignVCenter
@@ -1394,6 +1722,9 @@ Panel {
 
                             width: parent.width
                             text: {
+                                if (root.internetNotice !== "")
+                                    return root.internetNotice;
+
                                 if (root.info.type === "wifi") {
                                     if (root.canDisconnect)
                                         return root.connectionPhrase.toUpperCase();
@@ -1412,16 +1743,44 @@ Panel {
                                 return "";
                             }
                             visible: text !== ""
-                            color: Qt.darker(root.bar.foreground, 1.4)
+                            color: root.internetNotice !== "" ? root.bar.urgent : Style.tertiaryText(root.bar.foreground)
                             font.family: root.bar.fontFamily
                             font.pixelSize: Style.font.caption
                             font.bold: true
-                            font.letterSpacing: 1.2
+                            font.letterSpacing: Style.sectionHeaderSpacing
                             elide: Text.ElideRight
                         }
 
                     }
 
+                }
+
+                // A portal is the one thing standing between the user and a
+                // working connection, so it gets a labelled target rather than
+                // a glyph in the action row -- unlabelled, a held connection
+                // just reads as "connected" with nothing to do about it. Same
+                // header index as the glyph form, so j/k/Enter reach whichever
+                // one is on screen.
+                Button {
+                    id: signInBanner
+
+                    visible: root.signInUrgent
+                    width: parent.width
+                    leftAlign: true
+                    iconText: "󰖟"
+                    text: Model.signInLabel(root.internetStatus, root.signInChecking)
+                    // Urgent at rest as well as lit: the notice above it is the
+                    // alarm, and this is the same thought in a pressable form.
+                    foreground: root.bar.urgent
+                    accent: root.bar.urgent
+                    fontFamily: root.bar.fontFamily
+                    hasCursor: root.registerHeaderHasCursor
+                    onHovered: function(on) {
+                        if (on)
+                            root.setHeaderCursor(root.registerHeaderIndex);
+
+                    }
+                    onClicked: root.openRegistration()
                 }
 
                 // Connection details: transfer metrics first, then IP/Gateway.
@@ -1742,7 +2101,7 @@ Panel {
                 }
 
                 // Scrollable network list — cap the height so a busy neighbourhood
-                // doesn't push the popup off-screen. ListView (vs Repeater+Column)
+                // doesn't push the panel off-screen. ListView (vs Repeater+Column)
                 // gives us positionViewAtIndex for free, which is what keeps the
                 // keyboard-selected row scrolled into view as j/k walk past the
                 // visible window.
@@ -1758,6 +2117,10 @@ Panel {
                     interactive: contentHeight > height
                     model: root.wifiStationAvailable ? root.wifiNetworks : []
                     currentIndex: root.selectedIndex
+                    onContentHeightChanged: {
+                        if (root.passwordSsid !== "")
+                            Qt.callLater(root.revealPasswordEditor);
+                    }
                     onCurrentIndexChanged: {
                         if (currentIndex >= 0)
                             positionViewAtIndex(currentIndex, ListView.Contain);
@@ -1775,14 +2138,20 @@ Panel {
                         required property var modelData
                         required property int index
                         readonly property string sectionTitle: root.wifiSectionTitle(index)
+                        // sortWifiRows pins the connected network to index 0, so the
+                        // row after it opens the connected-to-rest gap up to a total of
+                        // Style.space(8) (the ListView spacing already contributes
+                        // space(4)). Only exists while a connected entry leads the list.
+                        readonly property bool afterConnectedLeader: index === 1 && !!(root.wifiNetworks[0] && root.wifiNetworks[0].connected)
 
                         width: ListView.view.width
-                        height: delegateColumn.implicitHeight
+                        height: delegateColumn.implicitHeight + (afterConnectedLeader ? Style.space(8) - Style.space(4) : 0)
 
                         Column {
                             id: delegateColumn
 
                             width: parent.width
+                            anchors.bottom: parent.bottom
                             spacing: Style.space(4)
 
                             PanelSectionHeader {
@@ -1790,7 +2159,6 @@ Panel {
                                 text: sectionTitle
                                 foreground: root.bar.foreground
                                 fontFamily: root.bar.fontFamily
-                                height: visible ? implicitHeight : 0
                             }
 
                             NetworkRow {
@@ -1854,7 +2222,7 @@ Panel {
     }
 
     // One DNS provider pill. The cursor + current visuals come entirely from
-    // CursorSurface; this component just binds them to the panel's cursor
+    // ListItem; this component just binds them to the panel's cursor
     // state and renders the label/tooltip/click target.
     component DnsProviderPill: Button {
         id: pill
@@ -1888,19 +2256,23 @@ Panel {
     // expands inline to a passphrase prompt when the user picks a protected
     // network we don't have credentials for. Clicking a connected row
     // disconnects.
-    component NetworkRow: CursorSurface {
+    component NetworkRow: ListItem {
         id: row
 
         required property var net
         required property int index
+        objectName: "wifi-row:" + (net ? net.ssid : "")
         readonly property bool isConnected: net && net.connected
         readonly property bool isKnown: !!(net && net.known)
         readonly property bool isProtected: net ? root.isProtected(net.security) : false
         readonly property bool isEnterprise: net ? (net.security === WifiSecurityType.Wpa2Eap || net.security === WifiSecurityType.WpaEap) : false
-        readonly property bool canForgetFromLock: isKnown && isProtected && !isConnected
+        readonly property bool canForget: isKnown && !root.busy
         readonly property bool isSelected: root.focusSection === "wifi" && root.selectedIndex === index
-        readonly property bool forgetFocused: !root.busy && isSelected && root.wifiActionFocused && canForgetFromLock
-        readonly property bool forgetVisible: canForgetFromLock && (forgetFocused || rightMouse.containsMouse)
+        readonly property bool forgetFocused: !root.busy && isSelected && root.wifiActionFocused && canForget
+        // Revealed by pointing at the row or landing on it with the keyboard,
+        // the way the bluetooth rows do it. Hunting for it inside the padlock's
+        // own 22px band is how a forget option goes unfound.
+        readonly property bool forgetVisible: canForget && (forgetFocused || rowMouse.containsMouse || (isSelected && root.cursorActive))
         // Gate on the matching *Kind/*Reason being non-empty so a hidden-SSID
         // row (ssid == "") doesn't match the "" defaults of actionSsid etc.
         readonly property bool isBusy: root.actionKind !== "" && root.actionSsid === (net ? net.ssid : "")
@@ -1940,8 +2312,13 @@ Panel {
             if (isConnected)
                 return root.bar.foreground;
 
-            return Qt.darker(root.bar.foreground, 1.5);
+            return Style.tertiaryText(root.bar.foreground);
         }
+        // The row body is the top band only: an open passphrase prompt grows
+        // the row underneath it, so the slot children centre on this height
+        // rather than on the row's own (which would drift them down over the
+        // prompt).
+        readonly property real bodyHeight: Math.max(networkIcon.implicitHeight, networkInfo.implicitHeight, rightAction.implicitHeight) + Style.spacing.rowPaddingX
 
         function submitCredentials() {
             if (!net || root.busy || root.passwordText.length === 0)
@@ -1958,41 +2335,110 @@ Panel {
         hasCursor: !root.busy && root.cursorActive && isSelected && !root.wifiActionFocused
         current: isConnected
         foreground: root.bar.foreground
-        fill: root.hoverFill
-        currentFill: root.selectedFill
-        implicitHeight: rowBody.implicitHeight + (isPasswordOpen ? passwordPanel.implicitHeight + Style.spacing.md : 0)
+        // The padlock is always there for protected networks and the forget
+        // button comes and goes, so pin the band to both instead of letting it
+        // collapse on child count.
+        endIconVisible: isProtected || forgetVisible
+        implicitHeight: bodyHeight + (isPasswordOpen ? passwordPanel.implicitHeight + Style.spacing.md : 0)
+        height: implicitHeight
+        icon: Text {
+            id: networkIcon
 
-        Connections {
-            function onConnectionFailed(reason) {
-                // Background auto-connect retries fire this too; only reprompt for
-                // the connect started from this panel. Checked before
-                // failNetworkAction, which clears the action state.
-                var ours = root.actionKind === "connect" && root.actionSsid === (row.net.ssid || "");
-                root.failNetworkAction(root.networkForSsid(row.net.ssid), reason);
-                if (ours && root.shouldRepromptPassphrase(reason, row.isProtected))
-                    root.openPasswordPrompt(row.net.ssid);
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: (row.bodyHeight - height) / 2
+            text: row.net ? root.wifiIconFor(row.net.signal) : ""
+            color: row.statusColor
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.title
+        }
+        content: Column {
+            id: networkInfo
 
+            width: parent.width
+            y: (row.bodyHeight - height) / 2
+            spacing: Style.space(1)
+
+            Text {
+                text: row.net ? (row.net.ssid || "Hidden") : ""
+                color: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.body
+                elide: Text.ElideRight
+                width: parent.width
             }
 
-            function onConnectedChanged() {
-                if (row.net)
-                    root.checkActionCompletion(root.networkForSsid(row.net.ssid));
-
+            Text {
+                // Signal strength is conveyed by the wifi-bars icon and the
+                // right-edge glyph/buttons carry protection or forget affordances,
+                // so the second line only carries action status (Connecting…,
+                // Connected, Failed, etc.). Collapses to zero height when empty
+                // so rows without status keep a tight one-line look.
+                text: row.statusText
+                visible: row.statusText !== ""
+                color: row.statusColor
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+                elide: Text.ElideRight
+                width: parent.width
             }
 
-            function onKnownChanged() {
-                if (row.net)
-                    root.checkActionCompletion(root.networkForSsid(row.net.ssid));
+        }
+        // A padlock for protected networks at rest; a forget button in its place
+        // whenever the row is under the pointer or the keyboard cursor. The band
+        // keeps one width either way so the name beside it never reflows.
+        endIcon: Item {
+            id: rightAction
 
+            visible: row.isProtected || row.forgetVisible
+            width: Math.max(Style.space(22), forgetBtn.implicitWidth)
+            implicitHeight: Math.max(lockIndicator.implicitHeight, forgetBtn.implicitHeight)
+            y: (row.bodyHeight - height) / 2
+
+            Text {
+                id: lockIndicator
+
+                width: parent.width
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignHCenter
+                visible: row.isProtected && !row.forgetVisible
+                text: "󰌾"
+                color: Style.tertiaryText(root.bar.foreground)
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.subtitle
             }
 
-            function onStateChangingChanged() {
-                if (row.net)
-                    root.checkActionCompletion(root.networkForSsid(row.net.ssid));
+            PanelActionButton {
+                id: forgetBtn
 
+                anchors.centerIn: parent
+                visible: row.forgetVisible
+                iconText: "󰅙"
+                tooltipText: "Forget network"
+                // Destructive, so it answers in the urgent ink rather than the
+                // ordinary accent every other row action uses.
+                hoverColor: root.bar.urgent
+                foreground: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                hasCursor: row.forgetFocused
+                onHovered: function(isHovered) {
+                    if (!isHovered) {
+                        if (rowMouse.containsMouse)
+                            root.wifiActionFocused = false;
+
+                        return ;
+                    }
+                    root.cursorActive = true;
+                    root.focusSection = "wifi";
+                    root.selectedIndex = row.index;
+                    root.wifiActionFocused = true;
+                }
+                onClicked: {
+                    if (row.net)
+                        root.forget(row.net);
+
+                }
             }
 
-            target: row.net ? root.networkForSsid(row.net.ssid) : null
         }
 
         MouseArea {
@@ -2001,7 +2447,7 @@ Panel {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: rowBody.implicitHeight
+            height: row.bodyHeight
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             cursorShape: Qt.PointingHandCursor
@@ -2037,129 +2483,6 @@ Panel {
                 }
                 root.connectKnown(row.net.ssid);
             }
-        }
-
-        Item {
-            id: rowBody
-
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: Style.space(10)
-            anchors.rightMargin: Style.space(10)
-            implicitHeight: Math.max(networkIcon.implicitHeight, networkInfo.implicitHeight, rightAction.implicitHeight) + Style.spacing.rowPaddingX
-
-            Text {
-                id: networkIcon
-
-                text: row.net ? root.wifiIconFor(row.net.signal) : ""
-                color: row.statusColor
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.title
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            // Shows a lock glyph for protected networks. Known disconnected
-            // networks reveal the forget action when hovering that right edge.
-            Item {
-                id: rightAction
-
-                visible: row.isProtected
-                width: Style.space(22)
-                implicitHeight: lockIndicator.implicitHeight
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    id: lockIndicator
-
-                    width: parent.width
-                    anchors.verticalCenter: parent.verticalCenter
-                    horizontalAlignment: Text.AlignHCenter
-                    text: row.forgetVisible ? "󰅙" : "󰌾"
-                    color: row.forgetVisible ? root.bar.urgent : Qt.darker(root.bar.foreground, 1.4)
-                    font.family: root.bar.fontFamily
-                    font.pixelSize: Style.font.subtitle
-                }
-
-                BorderSurface {
-                    anchors.fill: parent
-                    visible: row.forgetFocused
-                    color: Style.hoverFillFor(root.bar.urgent, root.bar.urgent)
-                    borderSpec: Border.controlSpec("hover-cursor", root.bar.urgent, root.bar.urgent)
-                    radius: Style.cornerRadius
-                    z: -1
-                }
-
-                MouseArea {
-                    id: rightMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton
-                    enabled: row.canForgetFromLock && !root.busy
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onContainsMouseChanged: {
-                        if (containsMouse) {
-                            root.cursorActive = true;
-                            root.focusSection = "wifi";
-                            root.selectedIndex = row.index;
-                            root.wifiActionFocused = true;
-                        }
-                    }
-                    onClicked: {
-                        if (row.net)
-                            root.forget(row.net);
-
-                    }
-                }
-
-                PanelToolTip {
-                    visible: rightMouse.containsMouse || row.forgetFocused
-                    text: "Forget network"
-                    fontFamily: root.bar.fontFamily
-                }
-
-            }
-
-            Column {
-                id: networkInfo
-
-                spacing: Style.space(1)
-                anchors.left: networkIcon.right
-                anchors.leftMargin: Style.space(10)
-                anchors.right: rightAction.visible ? rightAction.left : parent.right
-                anchors.rightMargin: rightAction.visible ? Style.space(8) : 0
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    text: row.net ? (row.net.ssid || "Hidden") : ""
-                    color: root.bar.foreground
-                    font.family: root.bar.fontFamily
-                    font.pixelSize: Style.font.body
-                    elide: Text.ElideRight
-                    width: parent.width
-                }
-
-                Text {
-                    // Signal strength is conveyed by the wifi-bars icon and the
-                    // right-edge glyph/buttons carry protection or forget affordances,
-                    // so the second line only carries action status (Connecting…,
-                    // Connected, Failed, etc.). Collapses to zero height when empty
-                    // so rows without status keep a tight one-line look.
-                    text: row.statusText
-                    visible: row.statusText !== ""
-                    height: visible ? implicitHeight : 0
-                    color: row.statusColor
-                    font.family: root.bar.fontFamily
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideRight
-                    width: parent.width
-                }
-
-            }
-
         }
 
         Timer {
@@ -2334,8 +2657,7 @@ Panel {
     }
 
     component InfoLabel: Text {
-        color: root.bar.foreground
-        opacity: 0.6
+        color: Style.secondaryText(root.bar.foreground)
         font.family: root.bar.fontFamily
         font.pixelSize: Style.font.bodySmall
     }

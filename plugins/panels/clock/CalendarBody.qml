@@ -131,53 +131,62 @@ Item {
         anchors.top: parent.top
         spacing: 2
 
-        CursorSurface {
+        Item {
             id: selectedDateCard
 
             width: parent.width
-            height: 48
-            hasCursor: selectedDateHover.hovered
-            foreground: body.root.ink
-            accent: body.root.seal
-            fill: Style.panelHoverFill
-            outline: true
-            radius: body.root.contentCornerRadius
+            height: Style.space(54)
 
-            HoverHandler {
-                id: selectedDateHover
-            }
-
-            Text {
+            Column {
                 anchors.left: parent.left
-                anchors.leftMargin: 12
+                anchors.leftMargin: Style.spacing.xxl
                 anchors.right: monthControls.left
-                anchors.rightMargin: 0
+                anchors.rightMargin: Style.spacing.sm
                 anchors.verticalCenter: parent.verticalCenter
-                text: body.shell && body.shell.calendarState.selectedDay > 0 ? body.shell.calendarState.selectedDayDetail : "SELECT A DAY"
-                color: body.root.ink
-                font.family: body.root.mono
-                font.pixelSize: 12
-                font.letterSpacing: 0.2
-                font.weight: Font.Medium
+                spacing: Style.spacing.xxs
+
+                Text {
+                    width: parent.width
+                    text: body.shell ? body.shell.calendarState.calendarMonthName + "  " + body.shell.calendarState.calendarYear : ""
+                    color: body.root.ink
+                    elide: Text.ElideRight
+                    font.family: body.root.mono
+                    font.pixelSize: Style.font.title
+                    font.letterSpacing: Style.spaceReal(0.4)
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    width: parent.width
+                    text: body.shell && body.shell.calendarState.selectedDay > 0 ? body.shell.calendarState.selectedDayDetail : "SELECT A DAY"
+                    color: body.root.inkDeep
+                    opacity: 0.56
+                    elide: Text.ElideRight
+                    font.family: body.root.mono
+                    font.pixelSize: Style.font.caption
+                    font.letterSpacing: Style.spaceReal(0.7)
+                    font.weight: Font.Medium
+                }
+
             }
 
             Row {
                 id: monthControls
 
                 anchors.right: parent.right
-                anchors.rightMargin: 8
+                anchors.rightMargin: Style.spacing.lg
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                spacing: Style.spacing.sm
 
                 Button {
-                    width: 32
-                    height: 32
+                    width: Style.space(32)
+                    height: Style.space(32)
                     shell: body.root.visualShell
                     iconText: "‹"
                     foreground: body.root.ink
                     accent: body.root.seal
                     separator: body.root.sep
-                    horizontalPadding: 8
+                    horizontalPadding: Style.spacing.lg
                     onClicked: {
                         body.keyboardNavigation = false;
                         body.changeMonth(-1);
@@ -185,15 +194,15 @@ Item {
                 }
 
                 Button {
-                    width: 32
-                    height: 32
+                    width: Style.space(32)
+                    height: Style.space(32)
                     shell: body.root.visualShell
                     iconText: "•"
                     selected: body.todaySelected
                     foreground: body.root.ink
                     accent: body.root.seal
                     separator: body.root.sep
-                    horizontalPadding: 8
+                    horizontalPadding: Style.spacing.lg
                     onClicked: {
                         body.keyboardNavigation = false;
                         body.selectToday();
@@ -201,14 +210,14 @@ Item {
                 }
 
                 Button {
-                    width: 32
-                    height: 32
+                    width: Style.space(32)
+                    height: Style.space(32)
                     shell: body.root.visualShell
                     iconText: "›"
                     foreground: body.root.ink
                     accent: body.root.seal
                     separator: body.root.sep
-                    horizontalPadding: 8
+                    horizontalPadding: Style.spacing.lg
                     onClicked: {
                         body.keyboardNavigation = false;
                         body.changeMonth(1);
@@ -219,21 +228,11 @@ Item {
 
         }
 
-        CursorSurface {
+        Item {
             id: calendarGridCard
 
             width: parent.width
             height: calendarPlate.implicitHeight
-            hasCursor: calendarGridHover.hovered
-            foreground: body.root.ink
-            accent: body.root.seal
-            fill: Style.panelHoverFill
-            outline: true
-            radius: body.root.contentCornerRadius
-
-            HoverHandler {
-                id: calendarGridHover
-            }
 
             Column {
                 id: calendarPlate
@@ -356,7 +355,6 @@ Item {
             }
 
         }
-
     }
 
 }

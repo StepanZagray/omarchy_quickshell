@@ -1,4 +1,3 @@
-import "../../fx"
 import "OsdModel.js" as OsdModel
 import QtQuick
 import Quickshell
@@ -6,39 +5,30 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
-import qs.Ui
 
 // Presentation source: omarchy_quickshell@0584eb5, OsdPopup.qml.
 // The IPC/model contract remains Quattro's, so existing volume, brightness,
 // media, and status producers do not need compatibility shims.
+//
+// OsdModel.channelFor reserves the bottom-right system chip for volume and
+// brightness meters. All messages and other progress requests use the notice
+// at bottom centre, including shutdown and other system status.
+//
+// The two channels are independent (see OsdChannel): each keeps its own
+// payload and dwell timer, so a volume nudge cannot wipe a sticky launcher
+// notice and vice versa.
 Item {
     id: root
 
     property var shell: null
-    property bool opened: false
-    property string icon: ""
-    property string message: ""
-    property string iconKey: ""
-    property int value: 0
-    property int maxValue: 100
-    property bool hasProgress: true
-    property int duration: 1200
-    property string targetScreenName: ""
-    readonly property int chipPad: Style.space(12)
-    readonly property int chipGap: Style.space(16)
-    readonly property int iconSlot: Style.space(16)
-    readonly property int barSlot: Style.space(120)
-    readonly property int valueSlot: Style.space(16)
-    readonly property int chipHeight: Style.space(32)
-    readonly property int barChipWidth: chipPad * 2 + iconSlot + chipGap + barSlot + chipGap + valueSlot
-    readonly property int statusChipWidth: Math.max(Style.space(120), Math.ceil(statusMetrics.advanceWidth) + chipPad * 2)
-    readonly property int chipWidth: hasProgress ? barChipWidth : statusChipWidth
-    readonly property int cardHeight: chipHeight + Style.space(8)
-    readonly property color ink: shell ? shell.chromeTheme.ink : Color.popups.text
+    readonly property OsdChannel system: OsdChannel {
+    }
+    readonly property OsdChannel notice: OsdChannel {
+    }
+    // The plugin contract the shell reads through `isPluginOpen`.
+    readonly property bool opened: system.opened || notice.opened
+    readonly property color ink: shell ? shell.chromeTheme.ink : Color.panels.text
     readonly property color seal: shell ? shell.chromeTheme.accent : Color.accent
-    readonly property color inkDeep: shell ? shell.chromeTheme.inkDeep : Color.inkDeep
-    readonly property bool inactiveIcon: iconKey.indexOf("mute") !== -1 || iconKey.indexOf("muted") !== -1 || iconKey.indexOf("off") !== -1
-    readonly property color iconColor: inactiveIcon ? seal : ink
     readonly property string mono: Style.font.family
 
     function iconFor(name, percent) {
@@ -55,19 +45,8 @@ Item {
 
     function show(iconName, rawMessage, rawValue, rawMax, rawProgressText, rawDuration) {
         var next = OsdModel.stateForShow(iconName, rawMessage, rawValue, rawMax, rawProgressText, rawDuration);
-        targetScreenName = focusedScreenName();
-        iconKey = next.iconKey;
-        maxValue = next.maxValue;
-        hasProgress = next.hasProgress;
-        value = next.value;
-        message = next.message;
-        icon = next.icon;
-        duration = next.duration;
-        opened = true;
-        if (duration > 0)
-            hideTimer.restart();
-        else
-            hideTimer.stop();
+        var channel = next.channel === "system" ? system : notice;
+        channel.show(next, focusedScreenName());
     }
 
     function open(payloadJson) {
@@ -79,24 +58,12 @@ Item {
         }
     }
 
+    // `close` has always meant "dismiss the OSD", and callers that send it —
+    // the launcher after its app appears, shell.hide() — have no channel to
+    // name, so it clears both.
     function close() {
-        opened = false;
-    }
-
-    Timer {
-        id: hideTimer
-
-        interval: root.duration
-        onTriggered: root.opened = false
-    }
-
-    TextMetrics {
-        id: statusMetrics
-
-        font.family: root.mono
-        font.pixelSize: Style.space(15)
-        font.letterSpacing: 1
-        text: root.message
+        system.close();
+        notice.close();
     }
 
     IpcHandler {
@@ -128,39 +95,85 @@ Item {
             id: panel
 
             required property var modelData
-            readonly property bool targetScreen: root.targetScreenName === "" || modelData.name === root.targetScreenName
-            readonly property bool frameAttached: !!root.shell && !!root.shell.chromeState
+            readonly property bool systemOnScreen: root.system.targetScreenName === "" || modelData.name === root.system.targetScreenName
+            readonly property bool noticeOnScreen: root.notice.targetScreenName === "" || modelData.name === root.notice.targetScreenName
+            // While a fullscreen window has the frame unmapped on this screen
+            // there is no pocket to sit in, so the chip carries its own shell.
+            readonly property bool screenFullscreen: !!root.shell && typeof root.shell.screenHasFullscreen === "function"
+                && root.shell.screenHasFullscreen(modelData)
+            readonly property bool frameAttached: !!root.shell && !!root.shell.chromeState && !screenFullscreen
             readonly property int frameThickness: frameAttached ? root.shell.chromeState.frameThickness : Style.gapsOut
             readonly property int frameEdgeInset: frameAttached ? Style.space(2) : 0
             readonly property int joinRadius: frameAttached ? root.shell.frameCornerRadius : 0
+            // Free-standing only — with no frame to cut into, the notice floats
+            // clear of the screen edge by the gap every other loose surface
+            // keeps. Attached, it is flush with the rail it grows out of.
+            readonly property int noticeBottomGap: frameThickness + Style.gapsOut
+            // Two owners, because the two channels are independent and the
+            // frame keeps a slot per owner: a volume chip in the corner and a
+            // notice on the bottom rail are two live pockets at once.
             readonly property string chromeOwner: "osd:" + modelData.name
+            readonly property string noticeChromeOwner: "osd-notice:" + modelData.name
 
+            // Both cards are cut into the frame: the chip into the bottom-right
+            // corner (attachBottom + attachRight), the notice into the bottom
+            // rail alone (attachBottom only — FrameBorder's "bottom" kind).
             function publishChrome() {
                 if (!frameAttached || !screen)
                     return ;
 
-                if (!targetScreen || !root.opened) {
+                if (!systemOnScreen || !root.system.opened) {
                     root.shell.chromeState.clear(chromeOwner);
                     return ;
                 }
-                if (!OsdModel.canPublishGeometry(panel.width, panel.height,
-                                                 card.x, card.y,
-                                                 card.width, card.height))
+                if (!OsdModel.canPublishGeometry(panel.width, panel.height, systemCard.x, systemCard.y, systemCard.width, systemCard.height))
                     return ;
 
-                root.shell.chromeState.publish(chromeOwner, screen.name, card.x, card.y, card.width, card.height, false, true, true);
+                root.shell.chromeState.publish(chromeOwner, screen.name, systemCard.x, systemCard.y, systemCard.width, systemCard.height, false, true, true);
+            }
+
+            function publishNoticeChrome() {
+                if (!frameAttached || !screen)
+                    return ;
+
+                if (!noticeOnScreen || !root.notice.opened) {
+                    root.shell.chromeState.clear(noticeChromeOwner);
+                    return ;
+                }
+                if (!OsdModel.canPublishGeometry(panel.width, panel.height, noticeCard.x, noticeCard.y, noticeCard.width, noticeCard.height))
+                    return ;
+
+                root.shell.chromeState.publish(noticeChromeOwner, screen.name, noticeCard.x, noticeCard.y, noticeCard.width, noticeCard.height, false, false, true);
+            }
+
+            // Detaching mid-OSD (a window went fullscreen while the chip was
+            // up) must drop the pocket, or the frame would return with a
+            // stale one until the next publication.
+            onFrameAttachedChanged: {
+                if (!frameAttached && root.shell && root.shell.chromeState) {
+                    root.shell.chromeState.clear(chromeOwner);
+                    root.shell.chromeState.clear(noticeChromeOwner);
+                } else {
+                    publishChrome();
+                    publishNoticeChrome();
+                }
             }
 
             screen: modelData
-            visible: (targetScreen && root.opened) || contentTransition.phase > 0.001
+            visible: (systemOnScreen && root.system.opened) || (noticeOnScreen && root.notice.opened) || systemCard.busy || noticeCard.busy
             color: "transparent"
             WlrLayershell.namespace: "omarchy-osd"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             exclusionMode: ExclusionMode.Ignore
-            onWidthChanged: publishChrome()
-            onHeightChanged: publishChrome()
-            Component.onCompleted: contentTransition.stopAt(root.opened && targetScreen ? 1 : 0)
+            onWidthChanged: {
+                publishChrome();
+                publishNoticeChrome();
+            }
+            onHeightChanged: {
+                publishChrome();
+                publishNoticeChrome();
+            }
 
             anchors {
                 top: true
@@ -171,182 +184,81 @@ Item {
 
             Connections {
                 function onOpenedChanged() {
-                    if (root.opened && panel.targetScreen)
-                        contentTransition.open(contentTransition.phase < 0.001);
-                    else
-                        contentTransition.close();
                     panel.publishChrome();
                 }
 
                 function onTargetScreenNameChanged() {
-                    if (root.opened && panel.targetScreen)
-                        contentTransition.open(contentTransition.phase < 0.001);
-                    else
-                        contentTransition.close();
                     panel.publishChrome();
                 }
 
-                target: root
+                target: root.system
             }
 
-            BorderSurface {
-                id: card
+            Connections {
+                function onOpenedChanged() {
+                    panel.publishNoticeChrome();
+                }
 
-                width: root.chipWidth
-                height: root.cardHeight
+                function onTargetScreenNameChanged() {
+                    panel.publishNoticeChrome();
+                }
+
+                target: root.notice
+            }
+
+            OsdCard {
+                id: systemCard
+
+                placement: "corner"
+                shell: root.shell
+                open: root.system.opened && panel.systemOnScreen
+                icon: root.system.icon
+                message: root.system.message
+                value: root.system.value
+                maxValue: root.system.maxValue
+                hasProgress: root.system.hasProgress
+                ink: root.ink
+                seal: root.seal
+                iconColor: root.system.inactiveIcon ? root.seal : root.ink
+                mono: root.mono
+                frameAttached: panel.frameAttached
+                joinRadius: panel.joinRadius
                 x: Math.round(parent.width - panel.frameThickness - panel.frameEdgeInset - width)
                 y: Math.round(parent.height - panel.frameThickness - panel.frameEdgeInset - height)
-                color: panel.frameAttached ? "transparent" : Util.alpha(Color.background, 0.97)
-                borderSpec: panel.frameAttached ? Border.none() : Border.surfaceSpec("popups", "border", Color.popups.border, Math.max(1, Style.space(2)))
-                padding: 0
-                radius: root.shell ? root.shell.frameCornerRadius : Style.frameCornerRadius
                 onXChanged: panel.publishChrome()
                 onYChanged: panel.publishChrome()
                 onWidthChanged: panel.publishChrome()
                 onHeightChanged: panel.publishChrome()
-
-                Item {
-                    anchors.fill: parent
-                    anchors.topMargin: Style.space(8)
-                    anchors.rightMargin: Style.space(8) + panel.joinRadius
-                    anchors.leftMargin: Style.space(16) + panel.joinRadius
-                    visible: contentTransition.contentVisible
-                    layer.enabled: contentTransition.layerRequired
-                    layer.smooth: false
-
-                    Row {
-                        id: progressRow
-
-                        visible: root.hasProgress
-                        anchors.centerIn: parent
-                        spacing: root.chipGap
-                        height: root.chipHeight
-
-                        Item {
-                            width: root.iconSlot
-                            height: parent.height
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.icon
-                                color: root.iconColor
-                                font.family: root.mono
-                                font.pixelSize: Style.space(18)
-                            }
-
-                        }
-
-                        Item {
-                            width: root.barSlot
-                            height: parent.height
-
-                            Item {
-                                width: parent.width
-                                height: Style.space(8)
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.12)
-                                    radius: height / 2
-                                    antialiasing: true
-                                }
-
-                                Rectangle {
-                                    height: parent.height
-                                    width: parent.width * Math.max(0, Math.min(1, root.value / root.maxValue))
-                                    color: root.seal
-                                    radius: Math.min(width, height) / 2
-                                    antialiasing: true
-
-                                }
-
-                            }
-
-                        }
-
-                        Item {
-                            width: root.valueSlot
-                            height: parent.height
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: Math.round(root.value * 100 / root.maxValue)
-                                color: root.inkDeep
-                                font.family: root.mono
-                                font.pixelSize: Style.space(14)
-                                font.letterSpacing: 1
-                            }
-
-                        }
-
-                    }
-
-                    Row {
-                        visible: !root.hasProgress && root.icon !== ""
-                        anchors.centerIn: parent
-                        spacing: root.chipGap
-                        height: root.chipHeight
-
-                        Item {
-                            width: root.iconSlot
-                            height: parent.height
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.icon
-                                color: root.iconColor
-                                font.family: root.mono
-                                font.pixelSize: Style.space(15)
-                            }
-
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.message
-                            color: root.inkDeep
-                            font.family: root.mono
-                            font.pixelSize: Style.space(15)
-                            font.letterSpacing: 1
-                        }
-
-                    }
-
-                    Text {
-                        visible: !root.hasProgress && root.icon === ""
-                        anchors.centerIn: parent
-                        text: root.message
-                        color: root.inkDeep
-                        font.family: root.mono
-                        font.pixelSize: Style.space(15)
-                        font.letterSpacing: 1
-                    }
-
-                    layer.effect: ContentGlitch {
-                        sectionReveal: true
-                        sectionDirectional: panel.frameAttached
-                        progress: contentTransition.progress
-                        quality: contentTransition.quality
-                        resolutionPixels: contentTransition.resolutionPixels
-                        direction: Qt.vector2d(0, 1)
-                        seed: contentTransition.seed
-                        splitStrength: contentTransition.splitStrength
-                        splitPixels: contentTransition.splitPixels
-                        corner: panel.frameAttached ? 0 : (root.shell ? root.shell.contentCornerRadius : Style.contentCornerRadius)
-                        cornerPower: root.shell ? root.shell.contentCornerPower : 4
-                        accent: root.seal
-                    }
-
-                }
-
+                onDismissed: panel.publishChrome()
             }
 
-            PopupContentTransition {
-                id: contentTransition
+            OsdCard {
+                id: noticeCard
 
-                duration: root.shell ? root.shell.animationDuration : Style.animationDuration
-                onClosed: panel.publishChrome()
+                placement: "centre"
+                shell: root.shell
+                open: root.notice.opened && panel.noticeOnScreen
+                icon: root.notice.icon
+                message: root.notice.message
+                value: root.notice.value
+                maxValue: root.notice.maxValue
+                hasProgress: root.notice.hasProgress
+                ink: root.ink
+                seal: root.seal
+                iconColor: root.notice.inactiveIcon ? root.seal : root.ink
+                mono: root.mono
+                frameAttached: panel.frameAttached
+                // Leave the shadow room the card needs on both sides.
+                availableWidth: Math.max(0, parent.width - (Style.shadow.spill + Style.gapsOut) * 2)
+                x: Math.round((parent.width - width) / 2)
+                // Attached, the card is a pocket growing out of the bottom rail,
+                // so it sits flush against it; free-standing, it floats clear.
+                y: Math.round(parent.height - (panel.frameAttached ? panel.frameThickness : panel.noticeBottomGap) - height)
+                onXChanged: panel.publishNoticeChrome()
+                onYChanged: panel.publishNoticeChrome()
+                onWidthChanged: panel.publishNoticeChrome()
+                onHeightChanged: panel.publishNoticeChrome()
+                onDismissed: panel.publishNoticeChrome()
             }
 
             mask: Region {

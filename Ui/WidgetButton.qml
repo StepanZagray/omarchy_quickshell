@@ -148,9 +148,14 @@ Item {
         id: label
 
         visible: root.labelVisible
-        anchors.centerIn: root.contentItem
+        anchors.horizontalCenter: root.contentItem.horizontalCenter
         anchors.horizontalCenterOffset: (root.scaledLeftMargin - root.scaledRightMargin) / 2
-        anchors.verticalCenterOffset: root.labelOffsetY
+        // Share the hover surface's box rather than centering the line box in
+        // it: anchors.centerIn rounds the centering offset to a whole pixel, so
+        // a 15px line box in a 20px surface lands half a pixel high and drags
+        // the painted glyph a full row off center.
+        y: root.contentItem.y + root.labelOffsetY
+        height: root.contentItem.height
         text: root.text
         color: root.active && root.useActiveColor ? root.activeColor : root.foreground
         fontFamily: root.fontFamily

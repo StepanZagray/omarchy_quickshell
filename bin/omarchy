@@ -5,6 +5,10 @@
 custom_bin=${BASH_SOURCE[0]%/*}
 
 case "${1:-} ${2:-}" in
+  "brightness display")
+    shift 2
+    exec "$custom_bin/omarchy-brightness-display" "$@"
+    ;;
   "restart shell")
     shift 2
     exec "$custom_bin/omarchy-restart-shell" "$@"

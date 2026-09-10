@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+
+# omarchy:summary=Probe the active connection for a captive portal sign-in page
+# omarchy:args=[--uri <http-uri>]... [--timeout <seconds>]
+# omarchy:examples=omarchy-network-portal
+
+# NetworkManager already classifies connectivity, but its verdict is not enough
+# to run a sign-in flow off: the check is periodic (connectivity.interval, 300s
+# by default), a portal that drops packets instead of redirecting registers as
+# "limited" rather than "portal", and NM never tells anyone *where* the sign-in
+# page lives. This probe answers all three on demand -- it is the panel's own
+# eyes, run when the user is actually looking at the panel.
+#
+# Output is the tab-separated key/value shape the QML panels parse:
+#   state\tonline|portal|offline
+#   url\t<sign-in page, empty unless a portal was seen>
+#
+# Exit status is 0 whenever a verdict was reached; a probe that cannot run at
+# all (no curl) exits 1 with no output, and the caller keeps its last verdict.
+
+set -uo pipefail
+
+# A portal can only rewrite plain HTTP -- an HTTPS probe would fail its
+# certificate check and look identical to being offline, so every candidate
+# URI here is http://.
+fallback_uri="http://detectportal.firefox.com/success.txt"
+uris=()
+# Public Wi-Fi is often slow rather than broken; a tight deadline would report
+# a working link as dead.
+timeout=6
+
+while (($# > 0)); do
+  case "$1" in
+    --uri)
+      [[ -n ${2:-} ]] || {
+        printf 'omarchy-network-portal: --uri needs a value\n' >&2
+        exit 2
+      }
+      uris+=("$2")
+      shift 2
+      ;;
+    --timeout)
+      [[ ${2:-} =~ ^[0-9]+$ ]] || {
+        printf 'omarchy-network-portal: --timeout needs a number of seconds\n' >&2
+        exit 2
+      }
+      timeout=$2
+      shift 2
+      ;;
+    -h | --help)
+      cat <<'USAGE'
+Usage: omarchy-network-portal [--uri <http-uri>]... [--timeout <seconds>]
+
+Probes each URI in turn. A portal answer or a clean answer ends the run; only
+a URI that answers nothing at all falls through to the next one.
+
+Prints:
+  state	online|portal|offline
+  url	<sign-in page when a portal answered>
+USAGE
+      exit 0
+      ;;
+    *)
+      printf 'Usage: omarchy-network-portal [--uri <http-uri>]... [--timeout <seconds>]\n' >&2
+      exit 2
+      ;;
+  esac
+done
+
+command -v curl >/dev/null 2>&1 || exit 1
+
+explicit_uris=$((${#uris[@]} > 0 ? 1 : 0))
+if ((explicit_uris == 0)); then
+  # Reuse the URI NetworkManager is already configured to poll, so the probe
+  # adds no new host to the ones this machine talks to.
+  # A stuck system bus must not hold the probe open; the fallback URI covers it.
+  nm_uri=$(timeout 2 busctl --system get-property org.freedesktop.NetworkManager \
+    /org/freedesktop/NetworkManager org.freedesktop.NetworkManager \
+    ConnectivityCheckUri 2>/dev/null) || nm_uri=""
+  nm_uri=${nm_uri#s }
+  nm_uri=${nm_uri%$'\n'}
+  nm_uri=${nm_uri#\"}
+  nm_uri=${nm_uri%\"}
+  [[ $nm_uri == http://* ]] && uris+=("$nm_uri")
+  # A second, independent host, because one unreachable check URI is not proof
+  # of an unreachable internet: a DNS filter or a host outage would otherwise
+  # have the panel announcing "no internet" over a working connection.
+  [[ ${uris[0]:-} != "$fallback_uri" ]] && uris+=("$fallback_uri")
+fi
+
+emit() {
+  printf 'state\t%s\nurl\t%s\n' "$1" "${2:-}"
+  exit 0
+}
+
+# No route at all is offline without spending five seconds proving it. Either
+# family will do -- an IPv6-only network is still a network. Skipped when the
+# caller named the URIs, which is how the test reaches its loopback server.
+has_route() {
+  # Without `ip` there is nothing to short-circuit on; let curl answer instead
+  # of declaring the machine offline on a missing tool.
+  command -v ip >/dev/null 2>&1 || return 0
+  ip route get 1.1.1.1 >/dev/null 2>&1 && return 0
+  ip -6 route get 2606:4700:4700::1111 >/dev/null 2>&1 && return 0
+  return 1
+}
+((explicit_uris)) || has_route || emit offline ""
+
+body=$(mktemp) || exit 1
+trap 'rm -f "$body"' EXIT
+
+# Sets `state` and `signin` for one URI. Never exits: a URI that answers
+# nothing leaves the verdict to the next one.
+state=""
+signin=""
+probe() {
+  local uri=$1 result code redirect
+  state=offline
+  signin=""
+
+  # No -L: the redirect *is* the signal, and its Location header is the sign-in
+  # page itself, which beats sending the browser to a generic decoy URL.
+  result=$(curl --silent --max-time "$timeout" --connect-timeout 4 \
+    --output "$body" --write-out '%{http_code}\t%{redirect_url}' "$uri" 2>/dev/null) || return
+
+  code=${result%%$'\t'*}
+  redirect=${result#*$'\t'}
+  [[ $redirect == "$result" ]] && redirect=""
+
+  case "$code" in
+    204)
+      state=online
+      ;;
+    30[1-8])
+      state=portal
+      signin=$redirect
+      ;;
+    511)
+      # RFC 6585: "Network Authentication Required" -- a portal saying so outright.
+      state=portal
+      signin=$redirect
+      ;;
+    200)
+      # A check URI answers with a short plain-text token, nothing else. A portal
+      # standing in for the real host has to serve something a browser can sign
+      # in through, so anything with markup or any real length is the portal
+      # talking -- plain text, JSON and script redirects included.
+      if [[ $(wc -c <"$body") -gt 128 ]] || grep -q '<' "$body"; then
+        state=portal
+        signin=$redirect
+      else
+        state=online
+      fi
+      ;;
+    000)
+      # Timed out, refused, or DNS failed. A portal that blackholes traffic
+      # lands here too, which is why the panel offers sign-in on "offline".
+      state=offline
+      ;;
+    5[0-9][0-9])
+      # The check host itself is broken. That says nothing about this network,
+      # so fall through to the next URI rather than crying portal.
+      state=offline
+      ;;
+    *)
+      # 403, 407 and friends: something answered, but not the expected page.
+      state=portal
+      signin=$redirect
+      ;;
+  esac
+}
+
+for uri in "${uris[@]}"; do
+  probe "$uri"
+  [[ $state == offline ]] || emit "$state" "$signin"
+done
+
+emit offline ""

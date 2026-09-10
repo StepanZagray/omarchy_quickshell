@@ -1,8 +1,17 @@
 import QtQuick
 import QtQuick.Effects
+import Quickshell
 import qs.Commons
 import qs.Ui
 
+// The lock screen surface: blurred wallpaper, the time/date readout, and the
+// password field. Drawn full-size on every output by WlSessionLockSurface.
+//
+// `variant` selects how the three elements are composed. The candidates are
+// geometry deltas over one tree rather than four subtrees, so what differs
+// between them is the design and nothing else; they stay here as the
+// regression surface for the next change (see tools/design-lab/pages/LockPage
+// and AGENTS.md "Design lab").
 Item {
   id: root
 
@@ -15,28 +24,49 @@ Item {
   property bool inputEnabled: true
   property bool loadBackground: true
   property string passwordText: ""
-  property bool syncingPasswordText: false
 
-  readonly property string placeholderText: "Enter Password"
-  readonly property int fieldWidth: 381
-  readonly property int fieldHeight: 67
-  readonly property int outlineThickness: 3
-  readonly property int fieldFontSize: Math.round(Style.font.heading * 1.125)
-  readonly property int passwordDotFontSize: Math.round(Style.font.heading * 1.33)
-  readonly property int passwordDotLetterSpacing: Math.round(Style.font.heading * 0.19)
-  // Space to keep clear on each side of the field for the fingerprint icon
-  // (icon width plus a gap) so the centered dots never run under it.
-  readonly property real fingerprintReserve: fingerprintConfigured ? Math.round(fingerprintIcon.implicitWidth + 12) : 0
-  // Shrink the dots to fit once the password outgrows the field, so every
-  // keystroke stays visible — otherwise long passwords clip with no feedback.
-  readonly property real passwordDotScale: dotMetrics.advanceWidth > 0
-    ? Math.min(1, (passwordInput.width - 4) / dotMetrics.advanceWidth)
-    : 1
-  readonly property bool showPasswordCursor: inputEnabled && !authenticatingPassword && failureMessage.length === 0
-  readonly property bool errorState: failureMessage.length > 0
-  readonly property var inputBorderSpec: errorState
-    ? Border.surfaceSpec("lock", "border-error", Color.lock.borderError, root.outlineThickness, "border-alpha")
-    : Border.surfaceSpec("lock", "border-active", Color.lock.borderActive, root.outlineThickness, "border-alpha")
+  // "stack" | "plate" | "ledger" | "hud" — see tools/design-lab/pages/LockPage.qml.
+  property string variant: "stack"
+  // Overridable so the design lab can pose a fixed time for a still capture.
+  property date now: shellClock.date
+  property string timeFormat: "HH:mm"
+  property string dateFormat: "dddd d MMMM"
+
+  readonly property string timeText: Qt.formatDateTime(now, timeFormat)
+  readonly property string dateText: Qt.formatDateTime(now, dateFormat).toUpperCase()
+  // The one thing the field itself cannot report: failures survive the
+  // keystroke that clears failureMessage, so the count is the only persistent
+  // trace that somebody has been trying.
+  readonly property string attemptsText: failedAttempts > 0
+    ? failedAttempts + " FAILED ATTEMPT" + (failedAttempts === 1 ? "" : "S")
+    : ""
+
+  readonly property bool leftAligned: variant === "ledger"
+  readonly property bool usesPlate: variant === "plate"
+  readonly property bool cornerReadout: variant === "hud"
+
+  // The readout scales off the type ramp, so it tracks [font] base-size like
+  // everything else rather than pinning the lock screen to one size.
+  readonly property int timeFontSize: Math.round(Style.fontPx(7) * (cornerReadout ? 0.72 : 1))
+  readonly property int dateFontSize: cornerReadout ? Style.font.subtitle : Style.font.heading
+  readonly property int edgeMargin: Style.space(72)
+  readonly property int readoutGap: Style.space(44)
+  readonly property int attemptsGap: Style.space(22)
+  readonly property int platePadding: Style.space(40)
+
+  // A photograph is not a background: without a wash over it, a light
+  // wallpaper eats the readout. The plate carries its own glass, so it needs
+  // less.
+  readonly property real scrimAlpha: usesPlate ? 0.2 : 0.34
+
+  // Only reserved when there is a count to show: an always-reserved line
+  // leaves the plate visibly bottom-heavy for the state the lock is in
+  // almost all of the time.
+  readonly property real attemptsBlock: attemptsText.length > 0 ? attemptsGap + attempts.height : 0
+  readonly property real ledgerGroupHeight: readout.height + readoutGap + passwordField.height + attemptsBlock
+  readonly property real plateWidth: Math.max(passwordField.implicitWidth, readout.implicitWidth) + platePadding * 2
+  readonly property real plateHeight: platePadding * 2 + readout.height + readoutGap
+    + passwordField.height + attemptsBlock
 
   signal submitPassword(string password)
   signal passwordTextEdited(string password)
@@ -53,37 +83,30 @@ Item {
   }
 
   function forcePasswordFocus() {
-    passwordInput.forceActiveFocus()
+    passwordField.forceFocus()
   }
 
   function clearPassword() {
     passwordTextEdited("")
   }
 
-  function syncPasswordText() {
-    if (passwordInput.text === passwordText) return
-    syncingPasswordText = true
-    passwordInput.text = passwordText
-    syncingPasswordText = false
+  // Minutes, not seconds: the service blanks the display five seconds after
+  // the last input, so a seconds hand would only ever tick against a dark
+  // panel while keeping the process awake for it.
+  SystemClock {
+    id: shellClock
+    precision: SystemClock.Minutes
   }
 
-  onPasswordTextChanged: syncPasswordText()
-  onInputEnabledChanged: {
-    if (inputEnabled) Qt.callLater(forcePasswordFocus)
-  }
-  Component.onCompleted: {
-    syncPasswordText()
-    if (inputEnabled) Qt.callLater(forcePasswordFocus)
-  }
-
-  // Measures the masked password at full size; passwordDotScale compares this
-  // against the field width to decide how far the dots must shrink to fit.
+  // A digit carries side bearing inside its monospace advance, so a left-set
+  // time reads indented from the rule and date it is supposed to share an
+  // edge with. Measured here and taken back out below.
   TextMetrics {
-    id: dotMetrics
+    id: timeMetrics
     font.family: Style.font.family
-    font.pixelSize: root.passwordDotFontSize
-    font.letterSpacing: root.passwordDotLetterSpacing
-    text: "●".repeat(passwordInput.text.length)
+    font.pixelSize: root.timeFontSize
+    font.letterSpacing: -Math.round(root.timeFontSize * 0.03)
+    text: root.timeText
   }
 
   Rectangle {
@@ -112,6 +135,11 @@ Item {
       contrast: -0.08
     }
 
+    Rectangle {
+      anchors.fill: parent
+      color: Util.alpha(Color.background, root.scrimAlpha)
+    }
+
     MouseArea {
       anchors.fill: parent
       hoverEnabled: true
@@ -119,100 +147,116 @@ Item {
       onPositionChanged: root.wakeRequested()
     }
 
+    // ------------------------------------------------------------- plate
+    // The "plate" direction gathers the readout and the field into one shell
+    // object, so the lock screen reads like the rest of the surfaces instead
+    // of like text floating on a photo.
     BorderSurface {
-      id: inputField
-      width: root.fieldWidth
-      height: root.fieldHeight
-      anchors.centerIn: parent
+      id: plate
+      visible: root.usesPlate
+      width: root.plateWidth
+      height: root.plateHeight
+      x: Math.round((parent.width - width) / 2)
+      y: Math.round((parent.height - height) / 2)
       color: Color.lock.background
-      borderSpec: root.inputBorderSpec
-      radius: Style.cornerRadius
-      clip: true
+      borderSpec: Border.surfaceSpec("lock", "border", Color.lock.border, Style.spacing.hairline)
+      radius: Style.frameCornerRadius
+      shadow: root.usesPlate
+    }
 
-      TextInput {
-        id: passwordInput
-        anchors.fill: parent
-        anchors.topMargin: inputField.borderTop
-        // Reserve the fingerprint icon's width on both sides so the centered
-        // dots stay symmetric and never slide under the icon as they grow.
-        anchors.rightMargin: inputField.borderRight + 18 + root.fingerprintReserve
-        anchors.bottomMargin: inputField.borderBottom
-        anchors.leftMargin: inputField.borderLeft + 18 + root.fingerprintReserve
-        verticalAlignment: TextInput.AlignVCenter
-        horizontalAlignment: TextInput.AlignHCenter
-        activeFocusOnPress: true
-        clip: true
-        enabled: root.inputEnabled && !root.authenticatingPassword
-        readOnly: root.authenticatingPassword
-        echoMode: TextInput.Password
-        passwordCharacter: "\u25CF"
-        passwordMaskDelay: 0
+    // ----------------------------------------------------------- readout
+    Column {
+      id: readout
+
+      readonly property bool centerChildren: !root.leftAligned && !root.cornerReadout
+
+      spacing: Style.space(8)
+      x: {
+        if (root.leftAligned || root.cornerReadout) return root.edgeMargin
+        if (root.usesPlate) return Math.round(plate.x + (plate.width - width) / 2)
+        return Math.round((parent.width - width) / 2)
+      }
+      y: {
+        if (root.cornerReadout) return root.edgeMargin
+        if (root.leftAligned) return Math.round((parent.height - root.ledgerGroupHeight) / 2)
+        if (root.usesPlate) return plate.y + root.platePadding
+        return Math.round(passwordField.y - root.readoutGap - height)
+      }
+
+      // Masthead rule: the ledger direction is the only one whose block has
+      // no container to give it a top edge, so it draws its own.
+      Rectangle {
+        visible: root.leftAligned
+        width: passwordField.implicitWidth
+        height: Style.spacing.hairline
+        color: Util.alpha(Color.lock.text, 0.18)
+      }
+
+      Text {
+        x: readout.centerChildren
+          ? Math.round((readout.width - width) / 2)
+          : -Math.round(timeMetrics.tightBoundingRect.x)
+        text: root.timeText
         color: Color.lock.text
-        selectionColor: Color.lock.selection
-        selectedTextColor: Color.lock.text
         font.family: Style.font.family
-        font.pixelSize: text.length > 0 ? Math.max(1, Math.floor(root.passwordDotFontSize * root.passwordDotScale)) : root.fieldFontSize
-        font.letterSpacing: text.length > 0 ? root.passwordDotLetterSpacing * root.passwordDotScale : 0
-        cursorVisible: activeFocus && root.showPasswordCursor && text.length > 0
-        cursorDelegate: Rectangle {
-          width: 2
-          color: Color.lock.text
-          visible: passwordInput.cursorVisible
-        }
-
-        onTextChanged: {
-          if (!root.syncingPasswordText) root.passwordTextEdited(text)
-          if (text.length > 0) {
-            root.wakeRequested()
-          }
-          if (text.length > 0 && root.failureMessage.length > 0) root.clearFailureRequested()
-        }
-
-        onAccepted: {
-          var submitted = root.passwordText
-          root.passwordTextEdited("")
-          if (submitted.length > 0) root.submitPassword(submitted)
-        }
-
-        Keys.onPressed: function(event) {
-          root.wakeRequested()
-          if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
-            root.passwordTextEdited("")
-            event.accepted = true
-          }
-        }
+        font.pixelSize: root.timeFontSize
+        // Monospace at display size sits loose; pulling the tracking in keeps
+        // the digits reading as one figure rather than four glyphs.
+        font.letterSpacing: -Math.round(root.timeFontSize * 0.03)
       }
 
       Text {
-        anchors.fill: passwordInput
-        text: root.authenticatingPassword ? "Checking…" : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
-        visible: passwordInput.text.length === 0
-        color: root.authenticatingPassword ? Color.lock.text : (root.failureMessage.length > 0 ? Color.lock.textError : Color.lock.placeholder)
+        x: readout.centerChildren ? Math.round((readout.width - width) / 2) : 0
+        text: root.dateText
+        color: Style.secondaryText(Color.lock.text)
         font.family: Style.font.family
-        font.pixelSize: root.fieldFontSize
-        font.italic: !root.authenticatingPassword && root.failureMessage.length > 0
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
+        font.pixelSize: root.dateFontSize
+        font.letterSpacing: Style.spaceReal(Style.sectionHeaderSpacing * 2)
       }
+    }
 
-      // Fingerprint hint pinned inside the field's right edge when a sensor is
-      // enrolled, so the user knows they can touch to unlock instead of typing.
-      // Matches hyprlock, which draws its fingerprint icon in the same spot.
-      Text {
-        id: fingerprintIcon
-        objectName: "fingerprintIndicator"
-        anchors.right: parent.right
-        anchors.rightMargin: inputField.borderRight + 18
-        anchors.verticalCenter: parent.verticalCenter
-        visible: root.fingerprintConfigured
-        text: "󰈷"
-        color: Color.lock.placeholder
-        font.family: Style.font.family
-        font.pixelSize: Math.round(root.fieldFontSize * 1.1)
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
+    // ------------------------------------------------------------- field
+    LockField {
+      id: passwordField
+
+      x: {
+        if (root.leftAligned) return root.edgeMargin
+        if (root.usesPlate) return Math.round(plate.x + (plate.width - width) / 2)
+        return Math.round((parent.width - width) / 2)
       }
+      y: {
+        if (root.leftAligned) return Math.round(readout.y + readout.height + root.readoutGap)
+        if (root.usesPlate) return Math.round(plate.y + root.platePadding + readout.height + root.readoutGap)
+        return Math.round((parent.height - height) / 2)
+      }
+      // Inside the plate the field is a pocket in an already-glass surface,
+      // so it recesses instead of stacking a second sheet of glass.
+      color: root.usesPlate ? Util.alpha(Color.background, 0.45) : Color.lock.background
+
+      fingerprintConfigured: root.fingerprintConfigured
+      authenticatingPassword: root.authenticatingPassword
+      failureMessage: root.failureMessage
+      inputEnabled: root.inputEnabled
+      passwordText: root.passwordText
+
+      onPasswordTextEdited: function(password) { root.passwordTextEdited(password) }
+      onSubmitPassword: function(password) { root.submitPassword(password) }
+      onClearFailureRequested: root.clearFailureRequested()
+      onWakeRequested: root.wakeRequested()
+    }
+
+    // ---------------------------------------------------------- attempts
+    Text {
+      id: attempts
+
+      x: root.leftAligned ? root.edgeMargin : Math.round(passwordField.x + (passwordField.width - width) / 2)
+      y: Math.round(passwordField.y + passwordField.height + root.attemptsGap)
+      text: root.attemptsText
+      visible: root.attemptsText.length > 0
+      color: Color.lock.textError
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+      font.letterSpacing: Style.spaceReal(Style.sectionHeaderSpacing * 1.5)
     }
   }
 }

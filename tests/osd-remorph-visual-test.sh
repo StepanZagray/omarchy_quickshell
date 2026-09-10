@@ -132,6 +132,7 @@ start_shell() {
     LIBGL_ALWAYS_SOFTWARE=1 \
     MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
     OSD_REMORPH_VISUAL_OPEN="$open_osd" \
+    OSD_NOTICE_VISUAL_OPEN="${3:-0}" \
     quickshell -p "$config_dir" >"$log_path" 2>&1 &
   qs_wrapper_pid=$!
 
@@ -176,8 +177,16 @@ done
 sleep 0.12
 capture "$test_dir/settled.png"
 
+# Both channels at once: the system chip stays in the corner while the notice
+# card sits at bottom centre.
+start_shell 1 "$test_dir/quickshell-both.log" 1
+sleep 1.2
+capture "$test_dir/both.png"
+stop_shell
+
 if rg -i 'failed to create.*context|failed to initialize|referenceerror|typeerror' \
-    "$test_dir/quickshell-baseline.log" "$test_dir/quickshell-osd.log"; then
+    "$test_dir/quickshell-baseline.log" "$test_dir/quickshell-osd.log" \
+    "$test_dir/quickshell-both.log"; then
   printf 'osd-remorph-visual: fixture reported a rendering error\n' >&2
   exit 1
 fi
@@ -211,13 +220,39 @@ settled_pixels = changed_pixels(baseline, settled, bottom_right)
 if settled_pixels < 500:
     raise SystemExit(f"osd-remorph-visual: settled OSD is missing; changed pixels={settled_pixels}")
 
+both = Image.open(os.path.join(directory, "both.png")).convert("RGB")
+if both.size != baseline.size:
+    raise SystemExit("osd-remorph-visual: unexpected capture dimensions")
+
+# The notice card is centred horizontally and sits above the bottom frame
+# rail; the system chip keeps the bottom-right corner.
+notice_box = (440, 600, 840, 720)
+left_gutter = (0, 600, 380, 720)
+notice_pixels = changed_pixels(baseline, both, notice_box)
+corner_pixels = changed_pixels(baseline, both, bottom_right)
+gutter_pixels = changed_pixels(baseline, both, left_gutter)
+# Card pixels alone would pass on an empty card, so require the ink too: the
+# notice must have finished its open timeline and painted its icon and label.
+notice_ink = sum(
+    1 for pixel in both.crop(notice_box).get_flattened_data() if max(pixel) >= 100
+)
+if notice_pixels < 500:
+    raise SystemExit(f"osd-remorph-visual: bottom-centre notice is missing; changed pixels={notice_pixels}")
+if notice_ink < 150:
+    raise SystemExit(f"osd-remorph-visual: bottom-centre notice painted no content; ink pixels={notice_ink}")
+if corner_pixels < 500:
+    raise SystemExit(f"osd-remorph-visual: a notice cancelled the corner chip; changed pixels={corner_pixels}")
+if gutter_pixels > 150:
+    raise SystemExit(f"osd-remorph-visual: notice is not centred; left-gutter changes={gutter_pixels}")
+
 print(f"osd-remorph-visual: max-centre-changes={max(centre_counts, default=0)} settled-bottom-right={settled_pixels}")
+print(f"osd-remorph-visual: notice={notice_pixels} notice-ink={notice_ink} corner-with-notice={corner_pixels} left-gutter={gutter_pixels}")
 PY
 
 if [[ -n "${OSD_REMORPH_TEST_ARTIFACT_DIR:-}" ]]; then
   install -d "$OSD_REMORPH_TEST_ARTIFACT_DIR"
   install -m 0644 "$test_dir/frame-00.png" "$test_dir/frame-05.png" \
-    "$test_dir/settled.png" "$OSD_REMORPH_TEST_ARTIFACT_DIR/"
+    "$test_dir/settled.png" "$test_dir/both.png" "$OSD_REMORPH_TEST_ARTIFACT_DIR/"
 fi
 
 printf 'osd-remorph-visual: ok\n'

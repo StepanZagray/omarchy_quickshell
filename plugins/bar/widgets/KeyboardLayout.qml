@@ -310,6 +310,10 @@ BarWidget {
         fontSize: 11
         leftMargin: 8
         rightMargin: 7
+        // The layout code is all caps, so its painted box has no descender.
+        // Centering that box geometrically leaves it reading low against the
+        // icons either side of it; lift it a pixel to sit on their optical line.
+        labelOffsetY: -Style.space(1)
         tooltipText: root.layoutFull
         active: root.opened
         useActiveColor: false

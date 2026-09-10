@@ -340,6 +340,7 @@ Item {
       anchors.centerIn: parent
       color: root.background
       borderSpec: root.borderSpec
+      shadow: true
       padding: root.contentMargin
 
       MouseArea { anchors.fill: parent; onClicked: {} }
@@ -467,7 +468,7 @@ Item {
                 spacing: Style.space(4)
                 boundsBehavior: Flickable.StopAtBounds
 
-                delegate: Rectangle {
+                delegate: ListItem {
                   id: row
                   required property int index
                   required property string entryType
@@ -475,43 +476,39 @@ Item {
                   required property string fullText
                   required property string previewImage
 
-                  readonly property bool hasCursor: root.cursorActive && index === root.selectedIndex
+                  hasCursor: root.cursorActive && index === root.selectedIndex
+                  foreground: root.foreground
 
                   width: ListView.view.width
                   height: root.rowHeight
                   radius: root.cornerRadius
-                  color: hasCursor ? root.selectedBackground : "transparent"
+                  // Thumbnails, not glyphs: this row's leading slot is as wide
+                  // as the old image band so previews keep their size.
+                  iconSlotWidth: root.rowHeight - Style.space(8) * 2
+                  iconVisible: row.previewImage.length > 0
 
-                  Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: Style.space(12)
-                    anchors.rightMargin: Style.space(12)
-                    anchors.topMargin: Style.space(8)
-                    anchors.bottomMargin: Style.space(8)
-                    spacing: Style.space(10)
+                  icon: Image {
+                    visible: row.previewImage.length > 0
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: parent.width
+                    source: row.previewImage
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                  }
 
-                    Image {
-                      visible: parent.parent.previewImage.length > 0
-                      width: visible ? parent.height : 0
-                      height: parent.height
-                      source: parent.parent.previewImage
-                      fillMode: Image.PreserveAspectFit
-                      asynchronous: true
-                      smooth: true
-                    }
-
-                    Text {
-                      width: parent.width - (parent.parent.previewImage.length > 0 ? parent.height + parent.spacing : 0)
-                      height: parent.height
-                      text: parent.parent.previewText
-                      color: parent.parent.hasCursor ? root.selectedText : root.foreground
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.title
-                      opacity: parent.parent.entryType === "image" || parent.parent.entryType === "file" ? 0.72 : 1.0
-                      elide: Text.ElideRight
-                      wrapMode: Text.NoWrap
-                      verticalAlignment: Text.AlignVCenter
-                    }
+                  content: Text {
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row.previewText
+                    color: row.contentColor
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.title
+                    opacity: row.entryType === "image" || row.entryType === "file" ? 0.72 : 1.0
+                    elide: Text.ElideRight
+                    wrapMode: Text.NoWrap
+                    verticalAlignment: Text.AlignVCenter
                   }
 
                   MouseArea {

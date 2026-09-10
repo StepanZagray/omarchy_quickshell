@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Stream real per-band spectrum frames of the default sink as NDJSON.
+# Compiles tools/spectrum/spectrum.c on first use into the shell's cache dir
+# (keyed by source hash, so edits rebuild automatically) and execs it with
+# every argument passed through. See the header of spectrum.c for the format.
+#
+# Exit codes: 69 no C compiler, 70 compile failed, 127 pw-record missing.
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+src="$script_dir/../tools/spectrum/spectrum.c"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-shell"
+
+if [[ ! -r $src ]]; then
+  echo "omarchy-spectrum: missing source $src" >&2
+  exit 70
+fi
+if ! command -v pw-record >/dev/null 2>&1; then
+  echo "omarchy-spectrum: pw-record not found (pipewire)" >&2
+  exit 127
+fi
+
+hash=$(sha256sum "$src" | cut -c1-16)
+bin="$cache_dir/spectrum-$hash"
+
+if [[ ! -x $bin ]]; then
+  compiler=$(command -v cc || command -v gcc || command -v clang) || {
+    echo "omarchy-spectrum: no C compiler found (install gcc)" >&2
+    exit 69
+  }
+  mkdir -p "$cache_dir" || exit 70
+  tmp=$(mktemp "$cache_dir/spectrum.XXXXXX") || exit 70
+  # gcc needs a writable scratch dir; do not depend on /tmp being one.
+  if TMPDIR="$cache_dir" "$compiler" -O2 -std=c11 -o "$tmp" "$src" -lm; then
+    chmod 700 "$tmp"
+    mv -f "$tmp" "$bin"
+    # Drop builds of older revisions of the source.
+    find "$cache_dir" -maxdepth 1 -name 'spectrum-*' ! -name "spectrum-$hash" -delete 2>/dev/null
+  else
+    rm -f "$tmp"
+    echo "omarchy-spectrum: compiling $src failed" >&2
+    exit 70
+  fi
+fi
+
+exec "$bin" "$@"

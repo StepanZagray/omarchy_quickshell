@@ -251,6 +251,7 @@ Item {
       anchors.horizontalCenterOffset: root.shakeOffset
       color: root.background
       borderSpec: root.borderSpec
+      shadow: true
       padding: root.contentMargin
 
       MouseArea { anchors.fill: parent; onClicked: root.refocus() }

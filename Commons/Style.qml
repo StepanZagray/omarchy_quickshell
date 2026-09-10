@@ -2,7 +2,7 @@
 // singleton; Style holds everything else themes can influence — corner
 // rounding, gap to screen edges, state affordances, spacing, typography
 // scale, and bar dimensions.
-// `frameCornerRadius` belongs to the desktop frame and popup shells;
+// `frameCornerRadius` belongs to the desktop frame and panel shells;
 // `contentCornerRadius` belongs to controls and surfaces inside them. The
 // legacy `cornerRadius` name remains a content-radius alias so older plugins
 // inherit the same hierarchy. `gapsOut` is half of Hyprland's
@@ -45,9 +45,41 @@ QtObject {
     readonly property int contentCornerRadius: 16
     readonly property int cornerRadius: contentCornerRadius
     property int gapsOut: 5
+    // One shadow for the whole shell. Frame-attached pockets cast it through
+    // Chrome/shaders/pocketShadow.frag; free-standing cards cast it through
+    // fx/CardShadow.qml. Both sample the same superellipse and the same
+    // Gaussian, so a panel that changes attachment keeps one shadow.
+    // Peak stays BELOW hypr ignore_alpha 0.65 on omarchy-shell-visual, so no
+    // shadow pixel is ever re-blurred into a solid rim.
+    readonly property QtObject shadow: QtObject {
+        // How far the shadow reaches past the surface that casts it.
+        readonly property real depth: 14
+        // Contact density at the edge.
+        readonly property real alpha: 0.3
+        // Gaussian falloff: slow at contact, strongest after the first few
+        // pixels, then a faint tail to `depth`. Higher makes the middle drop
+        // stricter; `depth` controls how long the tail remains visible.
+        readonly property real falloffStrength: 8
+        // Room a caster must leave around itself for the tail plus AA.
+        readonly property real spill: depth + 2
+    }
+    // Controls with a lit border share one outward glow geometry. The spill is
+    // also a layout contract: clipping scroll views must reserve this much
+    // room between a glowing control and each hard viewport edge.
+    readonly property QtObject borderGlow: QtObject {
+        readonly property real depth: root.space(8)
+        readonly property real spill: depth + 2
+    }
+    // Reduced-motion escape hatch: `reduced-motion = true` under [controls]
+    // (or legacy [style]) in shell.toml collapses every shell animation to an
+    // instant state change. Everything scales off animationDuration, and the
+    // fx timelines already clamp their derived durations to >= 1ms, so zero
+    // is safe shell-wide.
+    readonly property bool reducedMotion: boolToken(styleOverrides["reduced-motion"], false)
     // One shared duration for ordinary shell motion. Components may scale this
     // token for multi-stage effects, but must not invent unrelated base speeds.
-    property int animationDuration: 300
+    // `animation-duration` under the same section overrides the 300ms base.
+    property int animationDuration: reducedMotion ? 0 : styleNum("animation-duration", 300)
     // Each state has a color token plus fill/border alphas. Color tokens
     // may be palette roles (`foreground`, `accent`, `urgent`, `background`)
     // or hex colors. Set a state's border width to 0 to drop that border.
@@ -87,6 +119,18 @@ QtObject {
     readonly property color focusBorderColor: focusBorderFor(Color.foreground, Color.accent, Color.urgent)
     readonly property color selectedAccentFill: Util.alpha(Color.accent, selectedFillAlpha)
     readonly property color selectionFill: selectionFillFor(Color.foreground, Color.accent, Color.urgent)
+    // ---------------------------------------------------------- text ramp
+    // Three strengths of ink, shell-wide: primary is the surface's text
+    // colour as-is; secondary is detail lines, values, and body copy;
+    // tertiary is metadata, section headers, and placeholders. Every dimmed
+    // label derives from these — never a per-call-site `Qt.darker()` or
+    // opacity. `[controls] secondary-text-alpha` / `tertiary-text-alpha` in
+    // shell.toml retune the ramp for the whole shell.
+    readonly property real secondaryTextAlpha: styleAlpha("secondary-text-alpha", 0.62)
+    readonly property real tertiaryTextAlpha: styleAlpha("tertiary-text-alpha", 0.42)
+    // Section headers ("NETWORKS", "OUTPUT DEVICE") are tracked small caps
+    // in tertiary ink; this is their letter spacing.
+    readonly property real sectionHeaderSpacing: styleNum("section-header-spacing", 1.2)
     // The spacing scale is the shell equivalent of rem for margins, gaps,
     // and padding. Components keep their existing proportions by asking for
     // the old pixel value through `Style.space(px)` (or `spaceReal(px)` for
@@ -99,6 +143,7 @@ QtObject {
     readonly property real effectiveSpacingScale: spacingScale * (spacingScaleWithFont ? fontScale : 1)
     readonly property QtObject
     spacing: QtObject {
+        id: spacingTokens
         readonly property real scale: root.effectiveSpacingScale
         readonly property int hairline: root.space(1)
         readonly property int xxs: root.spacingToken("xxs", 2)
@@ -115,17 +160,22 @@ QtObject {
         readonly property int controlPaddingY: root.spacingToken("control-padding-y", 6)
         readonly property int inputPaddingY: root.spacingToken("input-padding-y", 7)
         readonly property int controlHeight: root.spacingToken("control-height", 28)
-        readonly property int popupRowHeight: root.spacingToken("popup-row-height", 28)
+        readonly property int panelRowHeight: root.spacingToken("popup-row-height", 28)
         readonly property int dropdownWidth: root.spacingToken("dropdown-width", 240)
         readonly property int searchableDropdownWidth: root.spacingToken("searchable-dropdown-width", 260)
         readonly property int numberFieldWidth: root.spacingToken("number-field-width", 120)
-        readonly property int searchablePopupMinHeight: root.spacingToken("searchable-popup-min-height", 220)
+        readonly property int searchablePanelMinHeight: root.spacingToken("searchable-popup-min-height", 220)
         readonly property int rowGap: root.spacingToken("row-gap", 8)
         readonly property int rowPaddingX: root.spacingToken("row-padding-x", 12)
         readonly property int labelGap: root.spacingToken("label-gap", 4)
         readonly property int panelGap: root.spacingToken("panel-gap", 14)
         readonly property int panelPadding: root.spacingToken("panel-padding", 18)
-        readonly property int popupPadding: root.spacingToken("popup-padding", 14)
+        // A panel *card*'s padding — tighter than the outer `panelPadding`.
+        readonly property int panelCardPadding: root.spacingToken("popup-padding", 14)
+        // Deprecated: legacy popup-era names kept as aliases.
+        readonly property alias popupRowHeight: spacingTokens.panelRowHeight
+        readonly property alias searchablePopupMinHeight: spacingTokens.searchablePanelMinHeight
+        readonly property alias popupPadding: spacingTokens.panelCardPadding
     }
 
     // `fontFamily` defaults to "monospace" so the bar and every qs.Ui
@@ -149,7 +199,7 @@ QtObject {
     readonly property real fontScale: Math.max(1 / 12, fontBaseSize / 12)
     // The menu, polkit, emojis, and clipboard surfaces honor an
     // OMARCHY_MENU_FONT override for users who want a different family on the
-    // summoned popups than on the bar. Resolved once at startup; an empty env
+    // summoned panels than on the bar. Resolved once at startup; an empty env
     // value falls back to the shared fontconfig alias.
     readonly property string menuFontFamily: {
         var override = Quickshell.env("OMARCHY_MENU_FONT");
@@ -358,6 +408,16 @@ QtObject {
             return hoverBorderWidth;
 
         return normalBorderWidth;
+    }
+
+    // Text ramp helpers. Pass the surface's own text colour (Color.panels.text,
+    // Color.notifications.text, …); it defaults to the palette foreground.
+    function secondaryText(foreground) {
+        return Util.alpha(foreground || Color.foreground, secondaryTextAlpha);
+    }
+
+    function tertiaryText(foreground) {
+        return Util.alpha(foreground || Color.foreground, tertiaryTextAlpha);
     }
 
     function spaceReal(px) {

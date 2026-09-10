@@ -71,21 +71,45 @@ function playerAppLabel(player) {
   return player.desktopEntry || player.identity || dbus
 }
 
-function playerHasPlaybackStream(player, playbackStreams) {
+// The PipeWire node the player is actually pushing audio through, or null.
+// One matching rule, used both to answer "does this player have a stream"
+// and "which stream is it" — a peak meter reading a different node than the
+// availability check believes in is a bug waiting to happen.
+function playbackStreamFor(player, playbackStreams) {
   var playerKey = streamLabelKey(playerAppLabel(player))
-  if (!playerKey) return false
+  if (!playerKey) return null
 
   var streams = Array.isArray(playbackStreams) ? playbackStreams : []
+  var appMatch = null
+  var title = String(player && player.trackTitle || "").trim().toLowerCase()
+
   for (var i = 0; i < streams.length; i++) {
     var streamKey = streamLabelKey(rawStreamLabel(streams[i]))
     if (!streamKey) continue
-    if (streamKey === playerKey
-        || streamKey.indexOf(playerKey) !== -1
-        || playerKey.indexOf(streamKey) !== -1)
-      return true
+    if (streamKey !== playerKey
+        && streamKey.indexOf(playerKey) === -1
+        && playerKey.indexOf(streamKey) === -1)
+      continue
+
+    if (!appMatch) appMatch = streams[i]
+    if (!title) continue
+
+    // One application can own several output streams — two browser tabs both
+    // playing report the same application.name and differ only in media.name.
+    // Prefer the stream carrying the track MPRIS is reporting, so a level
+    // meter reads the tab the panel is showing rather than whichever node the
+    // registry happened to list first. media.name is usually the MPRIS title
+    // plus a site suffix ("... - YouTube"), hence the substring test.
+    var mediaName = String(nodeProps(streams[i])["media.name"] || "").trim().toLowerCase()
+    if (mediaName && (mediaName.indexOf(title) !== -1 || title.indexOf(mediaName) !== -1))
+      return streams[i]
   }
 
-  return false
+  return appMatch
+}
+
+function playerHasPlaybackStream(player, playbackStreams) {
+  return playbackStreamFor(player, playbackStreams) !== null
 }
 
 function playerKey(player) {
@@ -161,6 +185,7 @@ if (typeof module !== "undefined") {
     isPlaybackStream: isPlaybackStream,
     streamLabelKey: streamLabelKey,
     rawStreamLabel: rawStreamLabel,
+    playbackStreamFor: playbackStreamFor,
     playerAppLabel: playerAppLabel,
     playerHasPlaybackStream: playerHasPlaybackStream,
     playerKey: playerKey,

@@ -217,7 +217,7 @@ function lifeProgressPercent(age, expectancy) {
   return Math.round(lifeProgress(age, expectancy) * 100)
 }
 
-// Always six rows of seven days. A fixed grid keeps the popup exactly the
+// Always six rows of seven days. A fixed grid keeps the panel exactly the
 // same height in every month, so stepping through the year never makes the
 // panel jump under the pointer.
 function monthGrid(year, month, weekStart, todayKey) {

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Keep Omarchy's command interface and fail closed to brightness-only blanking.
+# Native connector power-off is disabled by default while testing lock-time
+# freezes. It can only be opted back in with the exact locally verified NVIDIA
+# PR #1286 build. Everything else remains owned by the packaged command.
+original_args=("$@")
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+packaged_display=${OMARCHY_PACKAGED_BRIGHTNESS_DISPLAY:-/usr/share/omarchy/bin/omarchy-brightness-display}
+safe_display=${OMARCHY_SAFE_DISPLAY:-$script_dir/omarchy-safe-display}
+native_dpms_enabled=${OMARCHY_NATIVE_DPMS_ENABLED:-0}
+
+nvidia_module_has_pr1286_markers() {
+  local module_file=$1
+
+  case "$module_file" in
+  *.zst) zstdcat -- "$module_file" | strings ;;
+  *.xz) xzcat -- "$module_file" | strings ;;
+  *.gz) gzip -cd -- "$module_file" | strings ;;
+  *) strings -- "$module_file" ;;
+  esac | awk '
+    /Timed out waiting for a free GPFIFO entry\./ { bounded_wait = 1 }
+    /Failed to reset the DIFR prefetch channel\./ { channel_reset = 1 }
+    END { exit !(bounded_wait && channel_reset) }
+  '
+}
+
+nvidia_pr1286_is_loaded() {
+  local version_file=${OMARCHY_NVIDIA_MODESET_VERSION_FILE:-/sys/module/nvidia_modeset/version}
+  local loaded_srcversion_file=${OMARCHY_NVIDIA_MODESET_LOADED_SRCVERSION_FILE:-/sys/module/nvidia_modeset/srcversion}
+  local module_file=${OMARCHY_NVIDIA_MODESET_MODULE_FILE:-}
+  local loaded_srcversion disk_srcversion identity_before identity_after
+
+  [[ -r $version_file && $(<"$version_file") == 610.57.04 ]] || return 1
+  [[ -r $loaded_srcversion_file ]] || return 1
+  loaded_srcversion=$(<"$loaded_srcversion_file")
+  [[ -n $loaded_srcversion ]] || return 1
+
+  if [[ -z $module_file ]]; then
+    module_file=$(modinfo -n nvidia_modeset 2>/dev/null) || return 1
+  fi
+  [[ -r $module_file ]] || return 1
+
+  identity_before=$(stat -Lc '%d:%i:%s:%y:%z' -- "$module_file" 2>/dev/null) || return 1
+  nvidia_module_has_pr1286_markers "$module_file" || return 1
+
+  if [[ -n ${OMARCHY_NVIDIA_MODESET_DISK_SRCVERSION+x} ]]; then
+    disk_srcversion=$OMARCHY_NVIDIA_MODESET_DISK_SRCVERSION
+  else
+    disk_srcversion=$(modinfo -F srcversion "$module_file" 2>/dev/null) || return 1
+  fi
+  [[ -n $disk_srcversion && $loaded_srcversion == "$disk_srcversion" ]] || return 1
+
+  identity_after=$(stat -Lc '%d:%i:%s:%y:%z' -- "$module_file" 2>/dev/null) || return 1
+  [[ $identity_before == "$identity_after" ]]
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+  --no-osd)
+    shift
+    ;;
+  --monitor)
+    (( $# >= 2 )) || exec /usr/share/omarchy/bin/omarchy-brightness-display "${original_args[@]}"
+    shift 2
+    ;;
+  *)
+    break
+    ;;
+  esac
+done
+
+if (( $# == 1 )) && [[ $1 == "off" || $1 == "on" ]]; then
+  mode=$1
+  runtime_root=${XDG_RUNTIME_DIR:-/tmp}
+  state_dir=$runtime_root/omarchy-safe-display
+  native_state=$state_dir/native-dpms.state
+
+  install -d -m 0700 "$state_dir"
+  exec {wrapper_lock_fd}>"$runtime_root/omarchy-brightness-display-wrapper.lock"
+  flock -w 15 "$wrapper_lock_fd" || exit 1
+
+  if [[ $mode == off ]]; then
+    if [[ $native_dpms_enabled == 1 ]] && nvidia_pr1286_is_loaded; then
+      native_state_tmp=$native_state.$$
+      printf '%s\n' native >"$native_state_tmp"
+      mv -f -- "$native_state_tmp" "$native_state"
+
+      if timeout 8s "$packaged_display" "${original_args[@]}"; then
+        exit 0
+      fi
+    fi
+
+    rm -f -- "$native_state"
+    exec "$safe_display" off
+  fi
+
+  packaged_ok=0
+  safe_ok=0
+  native_was_used=0
+  [[ -e $native_state ]] && native_was_used=1
+
+  timeout 8s "$packaged_display" "${original_args[@]}" && packaged_ok=1
+
+  # Omarchy's packaged wake skips the dispatch when Hyprland reports DPMS on.
+  # If this wrapper performed native-off, also send one unconditional enable
+  # so a stale requested/applied compositor value cannot strand the displays.
+  if (( native_was_used )); then
+    timeout 8s hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null 2>&1 || true
+  fi
+
+  "$safe_display" on && safe_ok=1
+  rm -f -- "$native_state"
+  (( packaged_ok || safe_ok ))
+  exit
+fi
+
+exec "$packaged_display" "${original_args[@]}"

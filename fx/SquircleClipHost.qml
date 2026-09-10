@@ -1,7 +1,7 @@
 import QtQuick
 import "."
 
-// Permanent squircle mask for a popup surface. Transition shaders also clip,
+// Permanent squircle mask for a panel surface. Transition shaders also clip,
 // but they detach once phase reaches 1 — this keeps the silhouette stable.
 Item {
     id: host
@@ -9,7 +9,7 @@ Item {
     default property alias data: inner.data
 
     property var root: null
-    // true = popup/frame shell (frameCornerRadius); false = content controls.
+    // true = panel/frame shell (frameCornerRadius); false = content controls.
     property bool shell: false
     property real radius: -1
     property real power: host.root ? host.root.contentCornerPower : 4

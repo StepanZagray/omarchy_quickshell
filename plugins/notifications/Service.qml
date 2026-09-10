@@ -9,6 +9,7 @@ import Quickshell.Services.Notifications
 import qs.Commons
 
 import "components"
+import "../../fx"
 import "NotificationLogic.js" as NotificationLogic
 
 Item {
@@ -24,27 +25,27 @@ Item {
   // regeneratable cache that a `rm -rf ~/.cache` should wipe.
   readonly property string stateDir: home + "/.local/state/omarchy/"
   readonly property string settingsPath: stateDir + "notifications.json"
-  // One file per on-screen popup, so live toasts survive shell restarts.
-  // A file exists exactly as long as its popup is showing: written when the
+  // One file per on-screen panel, so live toasts survive shell restarts.
+  // A file exists exactly as long as its panel is showing: written when the
   // toast appears, moved into historyDir when it expires, is dismissed, or is
   // acted upon.
-  readonly property string popupStateDir: stateDir + "notifications/"
+  readonly property string panelStateDir: stateDir + "notifications/"
   // The notifications that already left the screen, one file each, trimmed to
   // the newest historyLimit. This directory IS the history: `showHistory`
   // replays exactly what has been moved in here.
-  readonly property string historyDir: popupStateDir + "history/"
+  readonly property string historyDir: panelStateDir + "history/"
   // Copies of the avatars/images persisted entries reference — the sender's
-  // originals don't outlive the notification (see persistablePopup). Each
+  // originals don't outlive the notification (see persistablePanel). Each
   // copy lives and dies with the JSON file whose stem it carries.
-  readonly property string imagesDir: popupStateDir + "images/"
+  readonly property string imagesDir: panelStateDir + "images/"
   // Corner radius is shared with the menu and shell panels.
   // It mirrors Hyprland's current decoration:rounding value.
   readonly property int cornerRadius: Style.frameCornerRadius
   // Toasts are fixed to the top-right corner. They only clear the omarchy bar
   // when the bar occupies the top or right edge, so left/bottom bars do not
-  // pull notification popups away from the expected top-right location.
+  // pull notification panels away from the expected top-right location.
   // Falls back to the bar's default size (26 horizontal / 28 vertical) when
-  // shell.bar isn't reachable so the popup never lands on top of the bar.
+  // shell.bar isn't reachable so the panel never lands on top of the bar.
   readonly property string barPosition: shell && shell.barConfig ? String(shell.barConfig.position || "top") : "top"
   readonly property bool barVertical: barPosition === "left" || barPosition === "right"
   readonly property int defaultBarSize: barVertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal
@@ -83,30 +84,30 @@ Item {
     persisted.doNotDisturb = !!value
   }
 
-  // popupModel feeds the on-screen toast stack — the only model the service
+  // panelModel feeds the on-screen toast stack — the only model the service
   // keeps. Everything a toast leaves behind lives on disk under historyDir.
   //
   // Aliased as a property so consumers outside this Item's id scope can bind
   // to it. QML ids aren't visible to external consumers without the alias.
-  property alias popupModel: popupModel
-  ListModel { id: popupModel }
+  property alias panelModel: panelModel
+  ListModel { id: panelModel }
 
   // How many notifications the history directory keeps, and therefore how
   // many `showHistory` can replay.
   readonly property int historyLimit: 10
 
-  readonly property int lowPopupDuration: 5000
-  readonly property int normalPopupDuration: 8000
-  readonly property int maxPopupDuration: 30000
+  readonly property int lowPanelDuration: 5000
+  readonly property int normalPanelDuration: 8000
+  readonly property int maxPanelDuration: 30000
 
   function durationFor(urgency, expireTimeout) {
     switch (urgency) {
     case NotificationUrgency.Critical:
       return 0
     case NotificationUrgency.Low:
-      return Math.min(maxPopupDuration, Math.max(lowPopupDuration, requestedDuration(expireTimeout)))
+      return Math.min(maxPanelDuration, Math.max(lowPanelDuration, requestedDuration(expireTimeout)))
     default:
-      return Math.min(maxPopupDuration, Math.max(normalPopupDuration, requestedDuration(expireTimeout)))
+      return Math.min(maxPanelDuration, Math.max(normalPanelDuration, requestedDuration(expireTimeout)))
     }
   }
 
@@ -136,7 +137,7 @@ Item {
   }
 
   // A notification nobody looks back at:
-  //   - the freedesktop `transient` hint is set ("popup only, don't store")
+  //   - the freedesktop `transient` hint is set ("panel only, don't store")
   //   - app_name is "notify-send" (the CLI default — means the sender
   //     didn't bother declaring an identity, so it's almost certainly
   //     ephemeral test/feedback noise)
@@ -156,7 +157,7 @@ Item {
   function handleNotification(notification) {
     // Without `tracked = true` the Notification object is destroyed as soon
     // as this signal handler returns, which would null out the `ref` we just
-    // captured for the popup card.
+    // captured for the panel card.
     notification.tracked = true
     var snapshot = snapshotOf(notification)
     liveRefs[snapshot.originalId] = notification
@@ -183,17 +184,17 @@ Item {
       return
     }
 
-    persistPopupFile(snapshot)
+    persistPanelFile(snapshot)
     watchForUpdates(notification, snapshot)
     // Qt.callLater avoids "QV4::Object::insertMember" crashes when a
     // Repeater is mid-incubation while we mutate its model.
     Qt.callLater(function() {
-      removePopupsByOriginalId(snapshot.originalId, NotificationLogic.popupFileName(snapshot))
-      popupModel.insert(0, snapshot)
+      removePanelsByOriginalId(snapshot.originalId, NotificationLogic.panelFileName(snapshot))
+      panelModel.insert(0, snapshot)
       // An update that arrived while the insert was deferred found no row to
       // write to, and a property that already changed will not change again.
       // Reading the object once the row exists catches up on it.
-      service.refreshPopup(notification, snapshot.originalId, snapshot.timestamp)
+      service.refreshPanel(notification, snapshot.originalId, snapshot.timestamp)
     })
   }
 
@@ -210,7 +211,7 @@ Item {
       } catch (e) {
         // Torn down by the server while the write was queued.
       }
-      if (updated && NotificationLogic.popupRowChanged(written, updated)) {
+      if (updated && NotificationLogic.panelRowChanged(written, updated)) {
         service.writeSilenced(notification, updated)
         return
       }
@@ -231,7 +232,7 @@ Item {
 
   // Everything the card draws. A change to any of these is a client updating
   // the notification in place, which is the only kind of update we ever hear
-  // about after the popup exists.
+  // about after the panel exists.
   readonly property var updateSignals: [
     "summaryChanged", "bodyChanged", "appNameChanged", "appIconChanged",
     "imageChanged", "urgencyChanged", "expireTimeoutChanged", "hintsChanged"
@@ -244,7 +245,7 @@ Item {
   // — so nothing reaches the screen until we copy it again.
   function watchForUpdates(notification, snapshot) {
     function refresh() {
-      service.refreshPopup(notification, snapshot.originalId, snapshot.timestamp)
+      service.refreshPanel(notification, snapshot.originalId, snapshot.timestamp)
     }
 
     for (var i = 0; i < updateSignals.length; i++) {
@@ -253,9 +254,9 @@ Item {
     }
   }
 
-  function refreshPopup(notification, originalId, timestamp) {
+  function refreshPanel(notification, originalId, timestamp) {
     // A newer notification may have taken this id over, and the object may
-    // outlive its popup — in both cases there is nothing here to refresh.
+    // outlive its panel — in both cases there is nothing here to refresh.
     if (service.liveRefs[originalId] !== notification) return
 
     var updated
@@ -266,16 +267,16 @@ Item {
       return
     }
 
-    var roles = NotificationLogic.popupRoles()
-    for (var i = 0; i < popupModel.count; i++) {
-      var row = popupModel.get(i)
+    var roles = NotificationLogic.panelRoles()
+    for (var i = 0; i < panelModel.count; i++) {
+      var row = panelModel.get(i)
       if (!row || row.originalId !== originalId || row.timestamp !== timestamp) continue
-      if (!NotificationLogic.popupRowChanged(row, updated)) return
-      for (var r = 0; r < roles.length; r++) popupModel.setProperty(i, roles[r], updated[roles[r]])
-      // The file name is the timestamp and id this popup was persisted under,
+      if (!NotificationLogic.panelRowChanged(row, updated)) return
+      for (var r = 0; r < roles.length; r++) panelModel.setProperty(i, roles[r], updated[roles[r]])
+      // The file name is the timestamp and id this panel was persisted under,
       // so the rewrite lands on the same file: a restart restores the version
       // last shown, and so does the copy that ends up in history.
-      persistPopupFile(updated)
+      persistPanelFile(updated)
       return
     }
   }
@@ -286,10 +287,10 @@ Item {
   // The timestamp (via the file name) disambiguates: it travels with the
   // row through every model and file round-trip.
   function isRestoredRow(row) {
-    return !!row && !!restoredPopups[NotificationLogic.popupFileName(row)]
+    return !!row && !!restoredPanels[NotificationLogic.panelFileName(row)]
   }
 
-  // A notification arriving under an originalId a popup on screen already
+  // A notification arriving under an originalId a panel on screen already
   // holds supersedes it, so that row leaves the screen. Its file is deleted
   // rather than archived: the row taking its place archives itself when it
   // goes, and history would otherwise hold two entries for what the sender
@@ -298,44 +299,44 @@ Item {
   // replacement shares the replaced row's filename, and the new write is
   // already queued — deleting that path here would erase the replacement's
   // only file.
-  function removePopupsByOriginalId(originalId, keepFileName) {
-    for (var i = popupModel.count - 1; i >= 0; i--) {
-      var row = popupModel.get(i)
+  function removePanelsByOriginalId(originalId, keepFileName) {
+    for (var i = panelModel.count - 1; i >= 0; i--) {
+      var row = panelModel.get(i)
       if (!row || row.originalId !== originalId) continue
       // Not a replaces_id match — see isRestoredRow. Removing it here
       // would silently kill a restored critical alert on an unrelated ping.
       if (isRestoredRow(row)) continue
-      if (NotificationLogic.popupFileName(row) !== keepFileName) deletePopupFileFor(row)
-      popupModel.remove(i)
+      if (NotificationLogic.panelFileName(row) !== keepFileName) deletePanelFileFor(row)
+      panelModel.remove(i)
     }
   }
 
-  function dismissPopup(index) {
-    removePopup(index, "dismiss")
+  function dismissPanel(index) {
+    removePanel(index, "dismiss")
   }
 
-  function expirePopup(index) {
-    removePopup(index, "expire")
+  function expirePanel(index) {
+    removePanel(index, "expire")
   }
 
-  function removePopup(index, reason) {
-    if (index < 0 || index >= popupModel.count) return
-    var entry = popupModel.get(index)
+  function removePanel(index, reason) {
+    if (index < 0 || index >= panelModel.count) return
+    var entry = panelModel.get(index)
     var originalId = entry ? entry.originalId : -1
     // A restored row has no live server object, and its old-generation id
     // may meanwhile belong to a fresh notification — resolving liveRefs by
     // id would dismiss that unrelated notification at the server.
     var restored = isRestoredRow(entry)
     var ref = !restored && originalId >= 0 ? liveRefs[originalId] : null
-    // The popup is leaving the screen — for any reason — so its file must not
+    // The panel is leaving the screen — for any reason — so its file must not
     // survive to the next shell restart. It becomes the newest history entry
     // instead. Rows that never had a file (a history replay, the empty-history
     // placeholder) archive to nothing, which the move tolerates.
     if (entry) {
-      archivePopupFileFor(entry)
-      if (restored) delete restoredPopups[NotificationLogic.popupFileName(entry)]
+      archivePanelFileFor(entry)
+      if (restored) delete restoredPanels[NotificationLogic.panelFileName(entry)]
     }
-    popupModel.remove(index)
+    panelModel.remove(index)
     if (ref) {
       try {
         if (ref.tracked) {
@@ -348,24 +349,24 @@ Item {
     }
   }
 
-  function clearPopups() {
-    while (popupModel.count > 0) dismissPopup(0)
+  function clearPanels() {
+    while (panelModel.count > 0) dismissPanel(0)
   }
 
-  // Run the popup's click action, then dismiss. Omarchy's own toasts carry the
+  // Run the panel's click action, then dismiss. Omarchy's own toasts carry the
   // action as a command in the `exec` role (see execFromHints), which the
   // persistence files preserve, so restored toasts stay clickable. Third-party
   // clients register a libnotify action under the canonical identifier
   // "default" instead; that one only works while the sender is still live.
-  function invokePopupDefault(index) {
-    if (index < 0 || index >= popupModel.count) return
-    var entry = popupModel.get(index)
+  function invokePanelDefault(index) {
+    if (index < 0 || index >= panelModel.count) return
+    var entry = panelModel.get(index)
     var command = entry ? String(entry.exec || "") : ""
     if (command) {
       // Detached so the launched command outlives the shell process, which the
       // installer toasts depend on: they restart the shell as their first act.
       Util.execDetached(command)
-      dismissPopup(index)
+      dismissPanel(index)
       return
     }
     // Restored rows have no live actions, and looking up liveRefs by their
@@ -392,7 +393,7 @@ Item {
     // focus their window. Fall back to focusing the sending app by class so
     // that click-to-jump actually works.
     if (!invoked) focusApp(entry)
-    dismissPopup(index)
+    dismissPanel(index)
   }
 
   // Try to focus an existing Hyprland window matching the notification's
@@ -410,23 +411,23 @@ Item {
 
   Process {
     id: ensureDirsProc
-    command: ["mkdir", "-p", service.stateDir, service.popupStateDir, service.historyDir, service.imagesDir]
+    command: ["mkdir", "-p", service.stateDir, service.panelStateDir, service.historyDir, service.imagesDir]
     running: false
   }
 
-  // ---------------------------------------------------- popup persistence
+  // ---------------------------------------------------- panel persistence
   //
-  // Mirror every on-screen popup to its own file under popupStateDir so
+  // Mirror every on-screen panel to its own file under panelStateDir so
   // toasts survive shell restarts (notably the restart `omarchy-update`
   // performs). Writes, moves and deletes go through one serialized queue: a
   // burst of replaces_id updates must not race a single reused Process, and
   // ordering guarantees a delete issued after a write wins.
 
-  // Popups restored from a previous shell process, keyed by their file
+  // Panels restored from a previous shell process, keyed by their file
   // name (timestamp-originalId) since ids alone repeat across server
   // generations. The replaces_id handling and liveRefs lookups must not
   // match these rows against fresh notifications.
-  property var restoredPopups: ({})
+  property var restoredPanels: ({})
 
   // Entries are either { command, done } for a file job or { read: true } for
   // a replay's directory read. Queueing the read rather than running it beside
@@ -434,44 +435,44 @@ Item {
   // history it sees is the one that existed when the replay was asked for.
   // Everything queued after it — a clear, an archive, a silenced write — waits
   // for it, and no amount of later traffic can push it back.
-  property var popupFileQueue: []
+  property var panelFileQueue: []
 
-  // Done callback of the job popupFileProc is currently running.
-  property var runningPopupFileJobDone: null
+  // Done callback of the job panelFileProc is currently running.
+  property var runningPanelFileJobDone: null
 
-  function enqueuePopupFileJob(command, done) {
-    popupFileQueue = popupFileQueue.concat([{ command: command, done: done || null }])
-    runNextPopupFileJob()
+  function enqueuePanelFileJob(command, done) {
+    panelFileQueue = panelFileQueue.concat([{ command: command, done: done || null }])
+    runNextPanelFileJob()
   }
 
   function enqueueHistoryRead() {
-    popupFileQueue = popupFileQueue.concat([{ read: true }])
-    runNextPopupFileJob()
+    panelFileQueue = panelFileQueue.concat([{ read: true }])
+    runNextPanelFileJob()
   }
 
-  function runNextPopupFileJob() {
-    if (readHistoryProc.running || popupFileProc.running) return
-    if (popupFileQueue.length === 0) return
+  function runNextPanelFileJob() {
+    if (readHistoryProc.running || panelFileProc.running) return
+    if (panelFileQueue.length === 0) return
 
-    var job = popupFileQueue[0]
-    popupFileQueue = popupFileQueue.slice(1)
+    var job = panelFileQueue[0]
+    panelFileQueue = panelFileQueue.slice(1)
 
     if (job.read) {
       startHistoryRead()
       return
     }
 
-    popupFileProc.command = job.command
-    service.runningPopupFileJobDone = job.done || null
-    popupFileProc.running = true
+    panelFileProc.command = job.command
+    service.runningPanelFileJobDone = job.done || null
+    panelFileProc.running = true
   }
 
   Process {
-    id: popupFileProc
+    id: panelFileProc
     running: false
     onExited: {
-      var done = service.runningPopupFileJobDone
-      service.runningPopupFileJobDone = null
+      var done = service.runningPanelFileJobDone
+      service.runningPanelFileJobDone = null
       if (done) {
         try {
           done()
@@ -479,7 +480,7 @@ Item {
           console.warn("notifications: file job callback failed:", e)
         }
       }
-      service.runNextPopupFileJob()
+      service.runNextPanelFileJob()
     }
   }
 
@@ -494,39 +495,39 @@ Item {
     "  shift 2\n" +
     "done\n"
 
-  function persistPopupFile(snapshot) {
+  function persistPanelFile(snapshot) {
     // The JSON travels as an argument, not through shell interpolation, so
     // summaries/bodies with quotes or backticks can't break the command. The
     // mkdir guards notifications that arrive before ensureDirsProc has run.
     // Copies run before the JSON referencing them, while the source exists.
-    var persistable = NotificationLogic.persistablePopup(snapshot, imagesDir)
+    var persistable = NotificationLogic.persistablePanel(snapshot, imagesDir)
     var command = ["bash", "-c",
       "mkdir -p \"$1\" \"$2\" || exit 0\n" +
       "dir=\"$1\" json=\"$3\" name=\"$4\"\n" +
       "shift 4\n" +
       copyImagesScript +
       "printf '%s\\n' \"$json\" > \"$dir/$name\"", "--",
-      popupStateDir,
+      panelStateDir,
       imagesDir,
-      NotificationLogic.serializePopup(persistable.entry, NotificationUrgency.Normal),
-      NotificationLogic.popupFileName(snapshot)]
+      NotificationLogic.serializePanel(persistable.entry, NotificationUrgency.Normal),
+      NotificationLogic.panelFileName(snapshot)]
     for (var i = 0; i < persistable.copies.length; i++)
       command.push(persistable.copies[i].from, persistable.copies[i].to)
-    enqueuePopupFileJob(command)
+    enqueuePanelFileJob(command)
   }
 
-  function deletePopupFileFor(row) {
+  function deletePanelFileFor(row) {
     if (!row) return
     // History replays and the "no recent notifications" placeholder never
     // had a file — rm -f on the computed paths is a harmless no-op there.
-    enqueuePopupFileJob(["bash", "-c",
+    enqueuePanelFileJob(["bash", "-c",
       "rm -f \"$1/$2.json\" \"$3/$2\"-*", "--",
-      popupStateDir, NotificationLogic.imageStem(row), imagesDir])
+      panelStateDir, NotificationLogic.imageStem(row), imagesDir])
   }
 
   // ---------------------------------------------------- history
   //
-  // A popup that leaves the screen keeps its file — it just moves one level
+  // A panel that leaves the screen keeps its file — it just moves one level
   // down, into historyDir. Trimming happens right there in the same shell
   // job: the names sort numerically by their leading millisecond timestamp,
   // so everything but the newest historyLimit files is the tail to drop,
@@ -534,25 +535,25 @@ Item {
   readonly property string trimHistoryScript:
     "ls -1 \"$hist\" 2>/dev/null | sort -n | head -n \"-$limit\" | while IFS= read -r stale; do rm -f \"$hist/$stale\" \"$imgs/${stale%.json}\"-*; done"
 
-  function archivePopupFileFor(row) {
+  function archivePanelFileFor(row) {
     if (!row) return
     // A history replay or the empty-history placeholder has no file to move;
     // the failed mv leaves the history untouched, trimming included. Image
     // copies stay put — live and archived entries share imagesDir.
-    enqueuePopupFileJob(["bash", "-c",
+    enqueuePanelFileJob(["bash", "-c",
       "mkdir -p \"$1\" || exit 0\n" +
       "hist=\"$1\" limit=\"$2\" imgs=\"$5\"\n" +
       "mv -f \"$4/$3\" \"$1/$3\" 2>/dev/null || exit 0\n" +
       trimHistoryScript, "--",
       historyDir,
       String(historyLimit),
-      NotificationLogic.popupFileName(row),
-      popupStateDir,
+      NotificationLogic.panelFileName(row),
+      panelStateDir,
       imagesDir])
   }
 
   // Record a notification that never made it to the screen (DND silenced it),
-  // straight into history. Same file format as an archived popup, so the
+  // straight into history. Same file format as an archived panel, so the
   // replay can't tell the two apart.
   //
   // A silenced notification is untracked the moment it arrives, so the server
@@ -566,7 +567,7 @@ Item {
       if (done) done()
       return
     }
-    var persistable = NotificationLogic.persistablePopup(entry, imagesDir)
+    var persistable = NotificationLogic.persistablePanel(entry, imagesDir)
     var command = ["bash", "-c",
       "mkdir -p \"$1\" \"$5\" || exit 0\n" +
       "hist=\"$1\" limit=\"$2\" name=\"$3\" json=\"$4\" imgs=\"$5\"\n" +
@@ -576,16 +577,16 @@ Item {
       trimHistoryScript, "--",
       historyDir,
       String(historyLimit),
-      NotificationLogic.popupFileName(entry),
-      NotificationLogic.serializePopup(persistable.entry, NotificationUrgency.Normal),
+      NotificationLogic.panelFileName(entry),
+      NotificationLogic.serializePanel(persistable.entry, NotificationUrgency.Normal),
       imagesDir]
     for (var i = 0; i < persistable.copies.length; i++)
       command.push(persistable.copies[i].from, persistable.copies[i].to)
-    enqueuePopupFileJob(command, done)
+    enqueuePanelFileJob(command, done)
   }
 
   function clearHistory() {
-    enqueuePopupFileJob(["bash", "-c",
+    enqueuePanelFileJob(["bash", "-c",
       "for f in \"$1\"/*.json; do\n" +
       "  [[ -e $f ]] || continue\n" +
       "  stale=\"${f##*/}\"\n" +
@@ -597,14 +598,14 @@ Item {
   // leaving copies no JSON-derived cleanup can name. Swept at startup,
   // through the queue so in-flight copies aren't mistaken for orphans.
   function sweepOrphanImages() {
-    enqueuePopupFileJob(["bash", "-c",
+    enqueuePanelFileJob(["bash", "-c",
       "for img in \"$3\"/*; do\n" +
       "  [[ -e $img ]] || continue\n" +
       "  [[ $img == *.tmp ]] && { rm -f -- \"$img\"; continue; }\n" +
       "  stem=\"${img##*/}\"\n" +
       "  stem=\"${stem%-*}\"\n" +
       "  [[ -e $1/$stem.json || -e $2/$stem.json ]] || rm -f \"$img\"\n" +
-      "done", "--", popupStateDir, historyDir, imagesDir])
+      "done", "--", panelStateDir, historyDir, imagesDir])
   }
 
   Process {
@@ -612,7 +613,7 @@ Item {
     running: false
     // Let the file queue go again, whatever the read did — a failed or empty
     // read must not leave archives and clears parked behind it forever.
-    onExited: service.runNextPopupFileJob()
+    onExited: service.runNextPanelFileJob()
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: service.replayHistory(text)
@@ -653,10 +654,10 @@ Item {
   // rows point at the persisted copies, like the archived files they join.
   function liveRowsForReplay() {
     var rows = []
-    for (var i = 0; i < popupModel.count; i++) {
-      var row = popupModel.get(i)
+    for (var i = 0; i < panelModel.count; i++) {
+      var row = panelModel.get(i)
       if (!row || row.originalId < 0) continue
-      rows.push(NotificationLogic.persistablePopup({
+      rows.push(NotificationLogic.persistablePanel({
         id: row.id,
         originalId: row.originalId,
         app: row.app,
@@ -680,7 +681,7 @@ Item {
 
     // Replaying nothing at all looks like a dead keybinding, so say so.
     if (rows.length === 0) {
-      popupModel.insert(0, {
+      panelModel.insert(0, {
         id: -1,
         originalId: -1,
         app: "omarchy-action",
@@ -697,37 +698,37 @@ Item {
       return
     }
 
-    clearPopups()
+    clearPanels()
     // Rows arrive newest-first, and index 0 is the top of the toast stack.
     for (var i = 0; i < rows.length; i++) {
       // Replayed rows are restored rows: their notification died with the
       // sender long ago, so they must never resolve to a live server object
       // that has since been handed their old id.
-      service.restoredPopups[NotificationLogic.popupFileName(rows[i])] = true
-      popupModel.append(rows[i])
+      service.restoredPanels[NotificationLogic.panelFileName(rows[i])] = true
+      panelModel.append(rows[i])
     }
   }
 
   Process {
-    id: restorePopupsProc
+    id: restorePanelsProc
     running: false
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: service.restorePopups(text)
+      onStreamFinished: service.restorePanels(text)
     }
   }
 
-  function restorePopups(raw) {
-    var entries = NotificationLogic.parsePopupFiles(raw, NotificationUrgency.Normal)
+  function restorePanels(raw) {
+    var entries = NotificationLogic.parsePanelFiles(raw, NotificationUrgency.Normal)
     var now = Date.now()
     var live = []
     for (var i = 0; i < entries.length; i++) {
       var entry = entries[i]
       var duration = durationFor(entry.urgency, entry.expireTimeout)
-      if (NotificationLogic.popupExpired(entry, duration, now)) {
+      if (NotificationLogic.panelExpired(entry, duration, now)) {
         // It would have expired on screen had the shell kept running, so it
         // gets archived exactly like an expiry that happened while it did.
-        archivePopupFileFor(entry)
+        archivePanelFileFor(entry)
         continue
       }
       // Survivors restart with a full lifetime on purpose: shell restarts
@@ -737,7 +738,7 @@ Item {
       // on screen judges it by the reset clock, not the original timestamp.
       if (duration > 0) {
         entry.deadline = now + duration
-        persistPopupFile(entry)
+        persistPanelFile(entry)
         // deadline is persistence metadata, not a model role — fresh rows
         // never carry it, and ListModel roles must stay consistent.
         delete entry.deadline
@@ -757,8 +758,8 @@ Item {
         // show both: a briefly duplicated toast beats silently dropping a
         // restored critical alert.
         var duplicate = false
-        for (var k = 0; k < popupModel.count; k++) {
-          var row = popupModel.get(k)
+        for (var k = 0; k < panelModel.count; k++) {
+          var row = panelModel.get(k)
           if (row && row.originalId === restored.originalId && row.timestamp === restored.timestamp) {
             duplicate = true
             break
@@ -767,10 +768,10 @@ Item {
         if (duplicate) continue
         // Append (entries are newest-first) so restored toasts stack in
         // their original order below anything that just arrived. Restored
-        // popups have no liveRefs entry — the server object died with the
+        // panels have no liveRefs entry — the server object died with the
         // old shell — so dismissal and action fallbacks degrade gracefully.
-        service.restoredPopups[NotificationLogic.popupFileName(restored)] = true
-        popupModel.append(restored)
+        service.restoredPanels[NotificationLogic.panelFileName(restored)] = true
+        panelModel.append(restored)
       }
     })
   }
@@ -838,13 +839,13 @@ Item {
     // handles that path.
     Qt.callLater(function() {
       settingsFile.reload()
-      // Re-show popups that were on screen when the previous shell died.
+      // Re-show panels that were on screen when the previous shell died.
       // The glob-through-bash tolerates a missing/empty dir (first run).
       // awk 1 (not cat) so a torn file missing its trailing newline can't
-      // glue itself onto the next file and take a valid popup down with it.
-      restorePopupsProc.command = ["bash", "-c",
-        "awk 1 \"$1\"/*.json 2>/dev/null || true", "--", service.popupStateDir]
-      restorePopupsProc.running = true
+      // glue itself onto the next file and take a valid panel down with it.
+      restorePanelsProc.command = ["bash", "-c",
+        "awk 1 \"$1\"/*.json 2>/dev/null || true", "--", service.panelStateDir]
+      restorePanelsProc.running = true
       // Safe beside the restore read: it only re-persists entries whose
       // JSON exists, exactly the images the sweep keeps.
       service.sweepOrphanImages()
@@ -888,21 +889,21 @@ Item {
     }
 
     function dismissAll(): string {
-      service.clearPopups()
+      service.clearPanels()
       return "ok"
     }
 
-    // Dismiss the most recent popup.
+    // Dismiss the most recent panel.
     function dismissOne(): string {
-      if (popupModel.count === 0) return "none"
-      service.dismissPopup(0)
+      if (panelModel.count === 0) return "none"
+      service.dismissPanel(0)
       return "ok"
     }
 
-    // Fire the default action on the most recent popup, then dismiss it.
+    // Fire the default action on the most recent panel, then dismiss it.
     function invokeLast(): string {
-      if (popupModel.count === 0) return "none"
-      service.invokePopupDefault(0)
+      if (panelModel.count === 0) return "none"
+      service.invokePanelDefault(0)
       return "ok"
     }
 
@@ -912,10 +913,10 @@ Item {
       var needle = String(summary || "")
       if (!needle) return "none"
       var hit = false
-      for (var i = popupModel.count - 1; i >= 0; i--) {
-        var row = popupModel.get(i)
+      for (var i = panelModel.count - 1; i >= 0; i--) {
+        var row = panelModel.get(i)
         if (row && String(row.summary || "").indexOf(needle) !== -1) {
-          service.dismissPopup(i)
+          service.dismissPanel(i)
           hit = true
         }
       }
@@ -941,23 +942,23 @@ Item {
     }
   }
 
-  // -------------------------------------------------------------- popup UI
+  // -------------------------------------------------------------- panel UI
   //
   // One PanelWindow per output (Variants on Quickshell.screens) holding the
   // stacked toast cards. Layer is Overlay, exclusionMode Ignore, no
-  // keyboard focus — popups are passive surfaces and must never steal input
+  // keyboard focus — panels are passive surfaces and must never steal input
   // from the focused application.
 
   Variants {
     model: Quickshell.screens
 
     PanelWindow {
-      id: popupWindow
+      id: panelWindow
       required property var modelData
       screen: modelData
       // Keep receiving/persisting notifications, but never paint a toast over
       // the confirmed screensaver window.
-      visible: popupModel.count > 0 && !(service.shell && service.shell.screensaverActive)
+      visible: panelModel.count > 0 && !(service.shell && service.shell.screensaverActive)
 
       WlrLayershell.namespace: "omarchy-notifications"
       WlrLayershell.layer: WlrLayer.Overlay
@@ -965,7 +966,7 @@ Item {
       exclusionMode: ExclusionMode.Ignore
       color: "transparent"
 
-      readonly property var popupPlacement: NotificationLogic.popupPlacement(
+      readonly property var panelPlacement: NotificationLogic.panelPlacement(
         service.barPosition, service.barClearance, Style.gapsOut)
 
       // Full-screen, fixed-size surface (like the OSD overlay). Adding or
@@ -976,18 +977,18 @@ Item {
 
       // Keep the surface click-through except over the toast column, so the
       // rest of the (invisible) full-screen overlay never eats input.
-      mask: Region { item: popupColumn }
+      mask: Region { item: panelColumn }
 
       ColumnLayout {
-        id: popupColumn
+        id: panelColumn
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: popupWindow.popupPlacement.margins.top
-        anchors.rightMargin: popupWindow.popupPlacement.margins.right
+        anchors.topMargin: panelWindow.panelPlacement.margins.top
+        anchors.rightMargin: panelWindow.panelPlacement.margins.right
         spacing: Style.space(8)
 
         Repeater {
-          model: popupModel
+          model: panelModel
 
           // The delegate is a slot Item that owns lifetime timer state. The
           // actual visuals live in NotificationCard, which the history panel
@@ -1016,7 +1017,7 @@ Item {
             readonly property bool ticking: cardSlot.lifetime > 0 && !card.hovered
 
             // A client updating this notification in place rewrites the row
-            // under the card (see refreshPopup). New text deserves a full look,
+            // under the card (see refreshPanel). New text deserves a full look,
             // so the countdown starts over instead of running out the clock the
             // superseded text was already most of the way through. Delegates
             // keep their own row as the model changes around them, so only a
@@ -1034,9 +1035,19 @@ Item {
                 cardSlot.remainingLifetime -= 50.0 / cardSlot.lifetime
                 if (cardSlot.remainingLifetime <= 0) {
                   cardSlot.remainingLifetime = 0
-                  service.expirePopup(cardSlot.index)
+                  service.expirePanel(cardSlot.index)
                 }
               }
+            }
+
+            // Toasts float over the desktop, so they cast. A sibling rather
+            // than the card's own `shadow`, because NotificationCard clips to
+            // keep media inside its rounded edge and a clip would cut the tail
+            // off at the card boundary. Declared here so it sits underneath.
+            CardShadow {
+              anchors.fill: card
+              radius: card.radius
+              inset: card.paintInset
             }
 
             NotificationCard {
@@ -1053,8 +1064,8 @@ Item {
               fontFamily: service.shell && service.shell.bar ? service.shell.bar.fontFamily : ""
               glyph: cardSlot.glyph
 
-              onCloseRequested: service.dismissPopup(cardSlot.index)
-              onCardClicked: service.invokePopupDefault(cardSlot.index)
+              onCloseRequested: service.dismissPanel(cardSlot.index)
+              onCardClicked: service.invokePanelDefault(cardSlot.index)
             }
           }
         }

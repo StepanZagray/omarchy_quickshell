@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Opens the design lab window on YOUR current session. Run it yourself from a
+# terminal and keep it open while an agent edits: Quickshell reloads saved
+# changes so you can review each iteration live. Agents must never launch or
+# control this window; they use tools/design-lab/render-headless.sh for their
+# own inspection and verification.
+#
+#   omarchy-design-lab                          # the default list-item page
+#   DESIGN_LAB_PAGE=level-meter omarchy-design-lab
+#   DESIGN_LAB_VARIANT=underglow omarchy-design-lab
+#
+# Pages live in tools/design-lab/pages/ and are registered in the `pages` map
+# in tools/design-lab/shell.qml.
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
+exec quickshell -p "$root_dir/tools/design-lab" "$@"

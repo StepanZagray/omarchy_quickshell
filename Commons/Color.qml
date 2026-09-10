@@ -26,6 +26,11 @@ QtObject {
   // The previous custom shell treated color7 as a separate, brighter muted
   // text role (`inkDeep`). Keep it distinct from color8/`muted`.
   property color inkDeep: foreground
+  // The palette-foreground text ramp (Style.secondaryTextAlpha /
+  // tertiaryTextAlpha). Surfaces with their own text role go through
+  // Style.secondaryText(Color.<surface>.text) instead.
+  readonly property color textSecondary: Style.secondaryText(foreground)
+  readonly property color textTertiary: Style.tertiaryText(foreground)
 
   // Flat dictionary of "section.key" -> raw string from shell.toml.
   // Reassigning this whole property is what makes surface bindings below
@@ -81,11 +86,20 @@ QtObject {
     property color text: root.pick("bar.text", root.foreground)
     property color active: root.pick("bar.active", root.urgent)
   }
-  readonly property QtObject popups: QtObject {
-    property color background: root.composed("popups.background", "popups.background-alpha", root.background, 1.0)
-    property color text: root.pick("popups.text", root.foreground)
-    property color border: root.composed("popups.border", "popups.border-alpha", root.accent, 1.0)
+  // Panel surfaces read "panels.<key>" first and fall back to the legacy
+  // "popups.<key>" spelling — themes in the wild still write [popups].
+  function panelKey(key) {
+    var v = shellValues["panels." + key]
+    return (typeof v === "string" && v.length > 0) ? "panels." + key : "popups." + key
   }
+  readonly property QtObject panels: QtObject {
+    id: panelColors
+    property color background: root.composed(root.panelKey("background"), root.panelKey("background-alpha"), root.background, 1.0)
+    property color text: root.pick(root.panelKey("text"), root.foreground)
+    property color border: root.composed(root.panelKey("border"), root.panelKey("border-alpha"), root.accent, 1.0)
+  }
+  // Deprecated: legacy alias for trees that still say Color.popups.
+  readonly property alias popups: panelColors
   readonly property QtObject tooltip: QtObject {
     property color background: root.composed("tooltip.background", "tooltip.background-alpha", root.background, 1.0)
     property color text: root.pick("tooltip.text", root.foreground)
