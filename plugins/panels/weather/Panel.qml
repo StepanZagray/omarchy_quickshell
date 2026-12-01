@@ -649,10 +649,12 @@ Panel {
                 color: Style.tertiaryText(root.bar.foreground)
                 font.pixelSize: Style.font.bodySmall
 
+                // Busy spinner, intentionally slow: one turn per 8/3 beats.
+                // Not run under reduced motion (a zero-length infinite loop).
                 RotationAnimator on rotation {
-                  running: root.savingLocation
+                  running: root.savingLocation && Style.animationDuration > 0
                   from: 0; to: 360
-                  duration: 800
+                  duration: Math.round(Style.animationDuration * 8 / 3)
                   loops: Animation.Infinite
                 }
               }
@@ -736,34 +738,48 @@ Panel {
         Repeater {
           model: root.locationSuggestions
 
-          Rectangle {
+          // The shell's list row: the suggestion under the keyboard/pointer
+          // cursor (Up/Down or hover) is the one Enter commits.
+          ListItem {
+            id: suggestionItem
             required property var modelData
             required property int index
             width: parent.width
-            height: suggestionRow.implicitHeight + Style.space(12)
-            radius: Style.cornerRadius
-            color: index === root.suggestionIndex ? Style.hoverFillFor(root.bar.foreground, Color.accent) : "transparent"
+            hasCursor: index === root.suggestionIndex
+            foreground: root.bar.foreground
 
-            Row {
-              id: suggestionRow
-              anchors.left: parent.left
-              anchors.leftMargin: Style.space(16)
+            icon: Text {
+              anchors.centerIn: parent
+              text: ""  // nf-fa-map_marker, as on the location label
+              color: Style.tertiaryText(root.bar.foreground)
+              font.family: root.bar.fontFamily
+              font.pixelSize: suggestionItem.iconFontSize
+            }
+
+            content: Row {
+              width: parent.width
               anchors.verticalCenter: parent.verticalCenter
               spacing: Style.space(8)
 
               Text {
-                text: modelData.name
-                color: index === root.suggestionIndex ? Style.hoverStateColor(root.bar.foreground, Color.accent) : root.bar.foreground
+                id: suggestionName
+                width: Math.min(implicitWidth, parent.width)
+                anchors.verticalCenter: parent.verticalCenter
+                text: suggestionItem.modelData.name
+                color: suggestionItem.contentColor
                 font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
+                font.pixelSize: suggestionItem.labelFontSize
+                elide: Text.ElideRight
               }
               Text {
                 visible: text !== ""
-                text: modelData.description
+                width: Math.max(0, parent.width - suggestionName.width - parent.spacing)
+                anchors.verticalCenter: parent.verticalCenter
+                text: suggestionItem.modelData.description
                 color: Style.tertiaryText(root.bar.foreground)
                 font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.bodySmall
-                anchors.verticalCenter: parent.verticalCenter
+                font.pixelSize: suggestionItem.detailFontSize
+                elide: Text.ElideRight
               }
             }
 

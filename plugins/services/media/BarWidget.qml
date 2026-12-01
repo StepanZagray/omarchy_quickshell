@@ -1,4 +1,4 @@
-import "../../../fx"
+import qs.fx
 import "MediaModel.js" as MediaModel
 import QtQuick
 import QtQuick.Layouts
@@ -36,6 +36,8 @@ BarWidget {
     // dead whenever the match misses.
     readonly property var meteredNode: root.mediaStream || (Pipewire.ready ? Pipewire.defaultAudioSink : null)
     readonly property var visualTheme: visualShell && visualShell.chromeTheme ? visualShell.chromeTheme : fallbackVisualTheme
+    // Bar.qml sizes the open-panel mark off this, and the contract is that it
+    // tracks what the module paints (tests/underline-contract.sh).
     readonly property real openPanelIndicatorWidth: indicatorRow.implicitWidth
     property bool panelOpen: false
     property bool popoutSwitchClosing: false
@@ -113,7 +115,10 @@ BarWidget {
 
     }
     visible: true
-    implicitWidth: indicatorRow.implicitWidth + Style.space(14)
+    // This button is hand-rolled rather than a WidgetButton, so it has to
+    // repeat the bar's icon slot by hand: without the floor it measures just
+    // its glyph plus padding and comes out narrower than its neighbours.
+    implicitWidth: Math.max(Style.bar.iconSlot, indicatorRow.implicitWidth + Style.space(14))
     implicitHeight: barSize
     onPanelOpenChanged: {
         if (panelOpen) {
@@ -250,7 +255,7 @@ BarWidget {
             // Placed, not center-anchored: see Ui/WidgetButton.qml.
             y: indicatorSurface.y
             height: indicatorSurface.height
-            spacing: Style.space(5)
+            spacing: 0
 
             OpticalGlyph {
                 height: indicatorRow.height
@@ -260,17 +265,7 @@ BarWidget {
                 fontSize: Style.font.body
                 renderType: Text.QtRendering
                 centerPaintedVertically: true
-            }
-
-            OpticalGlyph {
-                height: indicatorRow.height
-                text: "MEDIA"
-                color: root.playing ? root.visualTheme.accent : root.visualTheme.ink
-                fontFamily: root.bar.fontFamily
-                fontSize: Style.font.bodySmall
-                fontLetterSpacing: 1
-                fontWeight: Font.Medium
-                centerPaintedVertically: true
+                transform: Translate { x: 1 }
             }
 
         }
@@ -329,11 +324,11 @@ BarWidget {
         alignToFrameRight: true
         frameAttachRight: true
         margin: popup.frameAttached && root.visualShell ? root.visualShell.chromeState.frameThickness : Style.gapsOut
-        padding: 0
         paddingTop: Style.space(8)
-        paddingRight: -Style.space(16)
+        // Tuned against the frame join; see Ui/KeyboardPanel.
+        paddingRight: popup.frameAttached ? -Style.space(16) : popup.padding
         paddingBottom: Style.space(16)
-        paddingLeft: -Style.space(2)
+        paddingLeft: popup.frameAttached ? -Style.space(2) : popup.padding
         contentWidth: popup.fittedContentWidth(Style.space(428))
         contentHeight: popup.fittedContentHeight(Style.space(144))
 
@@ -481,17 +476,19 @@ BarWidget {
                     Layout.fillHeight: true
                     spacing: Style.space(6)
 
-                    Text {
+                    MarqueeText {
+                        id: mediaTitle
+
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: root.title || "Nothing playing"
                         color: root.visualTheme.ink
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        wrapMode: Text.WordWrap
-                        font.family: root.mediaIconFont
-                        font.pixelSize: Style.space(20)
-                        font.letterSpacing: 1
-                        font.weight: Font.Medium
+                        fontFamily: root.mediaIconFont
+                        fontSize: Style.space(20)
+                        fontLetterSpacing: 0
+                        fontWeight: Font.Medium
+                        animate: root.panelOpen
+                        animationDuration: root.visualTheme.animationDuration
                     }
 
                     Text {
@@ -516,9 +513,7 @@ BarWidget {
                     SoundVisualizer {
                         id: levels
 
-                        // Design lab: tools/design-lab/pages/SoundVisualizerPage.qml
-                        // and pages/MediaPanelPage.qml.
-                        // ("02 mirror"): stems fanned about a centre axis.
+                        // "mirror": stems fanned about a centre axis.
                         variant: "mirror"
                         // Dials every pass together, so the falloff keeps its
                         // shape and only its brightness changes.

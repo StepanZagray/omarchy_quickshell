@@ -65,8 +65,6 @@ require plugins/bar/widgets/KeyboardLayoutPanel.qml \
   'onCursorActiveChanged: if \(cursorActive\) Qt\.callLater\(scrollCursorIntoView\)' cursor-activation
 reject plugins/bar/widgets/KeyboardLanguageContent.qml \
   'XKB LAYOUTS?' no-layout-count-footer
-reject tools/design-lab/pages/KeyboardLanguagePage.qml \
-  'XKB LAYOUTS?' no-layout-count-preview
 
 if ((failures > 0)); then
   printf '\n%d language-panel glow contract check(s) failed\n' "$failures" >&2

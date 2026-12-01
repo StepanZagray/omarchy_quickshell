@@ -12,7 +12,11 @@ import qs.Ui
 // needles, and a digital readout in the middle. Esc, the scrim, or the corner
 // dismiss close it; the needles sweep to full scale and back on open, then
 // track the live readings. Callers name the dials, the unit, and the scale.
-PanelWindow {
+//
+// The window is a Ui/OverlayCard whose card has no fill, border, or shadow,
+// so at rest only the scrim and the cluster show, while opening and closing
+// run the same construct beat as the launcher and the other modal overlays.
+OverlayCard {
   id: root
 
   required property string fontFamily
@@ -61,7 +65,7 @@ PanelWindow {
   onRightValueChanged: expandScale(rightValue)
 
   Behavior on fullScale {
-    NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+    NumberAnimation { duration: Math.round(Style.animationDuration * 1.33); easing.type: Easing.OutCubic }
   }
 
   // The scrim below is a fixed near-black regardless of theme, so text and
@@ -70,7 +74,27 @@ PanelWindow {
   readonly property color onScrimDim: Qt.rgba(1, 1, 1, 0.55)
   readonly property color onScrimUrgent: "#ff6b6b"
 
-  visible: open
+  // Narrow or heavily scaled outputs: shrink the whole cluster rather than
+  // clipping it at the screen edge.
+  readonly property real fitScale: Math.min(1,
+    (width - Style.space(32)) / Math.max(1, content.implicitWidth),
+    (height - Style.space(32)) / Math.max(1, content.implicitHeight))
+
+  shown: open
+  // Rounded up to even: the content is centred in the card by anchors.centerIn,
+  // which pixel-aligns an odd size downward while OverlayCard centres the
+  // card with Math.round. An even (invisible) card lands the content on
+  // the same pixel row it had as a bare centred item.
+  cardWidth: 2 * Math.ceil(content.implicitWidth * fitScale / 2)
+  cardHeight: 2 * Math.ceil(content.implicitHeight * fitScale / 2)
+  cardColor: "transparent"
+  castShadow: false
+  // Deep scrim: with no card behind them, the floating dials need the
+  // backdrop to carry the contrast on any wallpaper, like the near-black
+  // panel behind a real cluster.
+  scrim: Qt.rgba(0, 0, 0, 0.78)
+  onOutsideClicked: root.closeRequested()
+
   // The window is instantiated hidden, so re-acquire focus after mapping and
   // fire the ignition sweep once the surface is actually on screen.
   onOpenChanged: {
@@ -81,25 +105,7 @@ PanelWindow {
       rightDial.ignite()
     })
   }
-  anchors { top: true; bottom: true; left: true; right: true }
-  color: "transparent"
-  exclusionMode: ExclusionMode.Ignore
   WlrLayershell.namespace: root.layerNamespace
-  WlrLayershell.layer: WlrLayer.Overlay
-  WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-
-  // Deep scrim: with no card behind them, the floating dials need the
-  // backdrop to carry the contrast on any wallpaper, like the near-black
-  // panel behind a real cluster.
-  Rectangle {
-    anchors.fill: parent
-    color: Qt.rgba(0, 0, 0, 0.78)
-
-    MouseArea {
-      anchors.fill: parent
-      onClicked: root.closeRequested()
-    }
-  }
 
   Item {
     id: keyCatcher
@@ -115,14 +121,7 @@ PanelWindow {
       anchors.centerIn: parent
       width: content.implicitWidth
       height: content.implicitHeight
-      // Narrow or heavily scaled outputs: shrink the whole cluster rather
-      // than clipping it at the screen edge.
-      scale: Math.min(1,
-        (keyCatcher.width - Style.space(32)) / Math.max(1, width),
-        (keyCatcher.height - Style.space(32)) / Math.max(1, height))
-
-      // Swallow clicks so only the scrim outside the cluster dismisses.
-      MouseArea { anchors.fill: parent; onClicked: {} }
+      scale: root.fitScale
 
       ColumnLayout {
         id: content
@@ -177,7 +176,7 @@ PanelWindow {
           onClicked: root.runAgainRequested()
 
           Behavior on opacity {
-            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Math.round(Style.animationDuration * 0.8); easing.type: Easing.OutCubic }
           }
         }
 
@@ -234,13 +233,13 @@ PanelWindow {
     opacity: engaged ? 1 : 0.5
 
     Behavior on opacity {
-      NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Math.round(Style.animationDuration * 0.8); easing.type: Easing.OutCubic }
     }
 
     // Live readings land once a second; glide between them rather than snap.
     Behavior on shown {
       enabled: !ignition.running
-      NumberAnimation { duration: 600; easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Math.round(Style.animationDuration * 2); easing.type: Easing.OutCubic }
     }
 
     onValueChanged: {
@@ -255,8 +254,8 @@ PanelWindow {
     // the live figures take over.
     SequentialAnimation {
       id: ignition
-      NumberAnimation { target: dial; property: "shown"; to: dial.fullScale; duration: 550; easing.type: Easing.InOutCubic }
-      NumberAnimation { target: dial; property: "shown"; to: 0; duration: 650; easing.type: Easing.OutCubic }
+      NumberAnimation { target: dial; property: "shown"; to: dial.fullScale; duration: Math.round(Style.animationDuration * 1.83); easing.type: Easing.InOutCubic }
+      NumberAnimation { target: dial; property: "shown"; to: 0; duration: Math.round(Style.animationDuration * 2.17); easing.type: Easing.OutCubic }
       onFinished: dial.shown = dial.value
     }
 

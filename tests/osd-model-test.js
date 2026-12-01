@@ -69,6 +69,13 @@ assert.equal(launch.channel, "notice", "an app-launch message is a notice")
 assert.equal(launch.hasProgress, false, "a message-only request has no meter")
 assert.equal(launch.duration, 0, "duration 0 means the notice waits to be closed")
 
+// A message with no icon key carries no glyph — not the muted speaker the
+// unnamed-meter ladder would pick for percent -1.
+const bare = OsdModel.stateForShow("", "Done", "", "100", "", "1200")
+assert.equal(bare.icon, "", "a message-only notice without an icon key shows no icon")
+assert.equal(OsdModel.iconFor("", -1), "", "no name and no meter means no glyph")
+assert.notEqual(OsdModel.iconFor("", 0), "", "an unnamed meter at 0 still shows the muted glyph")
+
 // A download reports progress but is still a notice: routing reads the icon
 // key, not the shape of the payload.
 const download = OsdModel.stateForShow("\u{f0552}", "", "45", "100", "45%", "8000")

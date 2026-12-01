@@ -34,6 +34,9 @@ require Chrome/FrameBorder.qml 'pixelBottom: Math\.min\(fb\.holeBottom,' hole-cl
 require Chrome/FrameBorder.qml 'readonly property real railChromePad: joinPad[[:space:]]*$' join-edge-clamp
 forbid Chrome/FrameBorder.qml 'railChromePad:[^\n]*\n?[[:space:]]*.*widgetBorderFadeLength' gradient-out-of-shader-bounds
 forbid Chrome/FrameBorder.qml 'joinCaptureInset' frame-spill
+# The frame canvas does not depend on reveal; repainting it per reveal tick
+# re-rasterised and re-uploaded the full-screen canvas every animation frame.
+forbid Chrome/FrameBorder.qml 'onRevealChanged: fb\.requestPaints\(\)' no-per-frame-canvas
 require Chrome/FrameBorder.qml 'x: pocket\.pixelLeft' glitch-full-left
 require Chrome/FrameBorder.qml 'y: pocket\.pixelTop' glitch-full-top
 require Chrome/FrameBorder.qml 'pocket\.pixelRight - pocket\.pixelLeft' glitch-full-width

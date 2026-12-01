@@ -47,6 +47,10 @@ layout(std140, binding = 0) uniform buf {
     float uFalloff;     // tail shape: lower is a gentler, more even fade
     float uPixelRatio;  // device pixels per logical px
     float uVariant;   // emission model, see ArtworkGlow.qml (float: no int in std140 here)
+    float uScale;       // ambient: size of the blurred copy relative to the art
+    float uOffsetY;     // ambient: downward shift of that copy, logical px
+    float uBlur;        // ambient: blur radius, logical px
+    float uGain;        // ambient: light multiplier before the clamp
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -106,7 +110,7 @@ vec3 sampleArt(vec2 q, float lod) {
 // light in them to have a real one.
 vec3 litHue(vec3 c) {
     float v = max(c.r, max(c.g, c.b));
-    return mix(vec3(1.0), c / max(v, 0.004), smoothstep(0.02, 0.35, v));
+    return mix(vec3(1.0), c / max(v, 0.004), smoothstep(0.02, 0.12, v));
 }
 
 // Interleaved-gradient-style hash, used only to dither the final density. A
@@ -164,6 +168,56 @@ void main() {
         rgb = clamp(mix(vec3(luminance), rgb, 4.0) * 1.4, 0.0, 1.0);
         density = tail * tint.a;
         fragColor = vec4(rgb, 1.0) * clamp(uStrength * density, 0.0, 1.0) * qt_Opacity;
+        return;
+    }
+
+    // Ambient: what YouTube's ambient mode and CSS `filter: blur() saturate()`
+    // behind-copies do. The whole cover, scaled up and heavily blurred, sits
+    // behind itself; the halo is simply whatever part of that copy sticks out.
+    // Colour and brightness both come from the picture as-is, so a black edge
+    // gives off nothing and a bright middle bleeds out through the blur. It is
+    // emitted as light (premultiplied, alpha = its own value), never as a
+    // dark plate, so black regions are transparent rather than a shadow.
+    if (uVariant > 3.5) {
+        vec2 centre = uArtSize * 0.5;
+        vec2 q = centre + (p - centre - vec2(0.0, uOffsetY)) / max(uScale, 0.01);
+        float radius = max(uBlur, 1.0);
+        // A disc of taps over a mip level a few times smaller than the disc:
+        // the mip alone is a box filter and shows blocky squares at this size.
+        float blurLod = log2(max(1.0, radius * 0.3 * max(uPixelRatio, 1.0)));
+        vec4 acc = vec4(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 24; ++i) {
+            float fi = float(i) + 0.5;
+            float r = sqrt(fi / 24.0);
+            float a = fi * 2.39996;
+            float w = exp(-2.0 * r * r);
+            vec2 uv = (q + vec2(cos(a), sin(a)) * r * radius) / max(uArtSize, vec2(1.0));
+            acc += textureLod(source, clamp(uv, vec2(0.01), vec2(0.99)), blurLod) * w;
+            wsum += w;
+        }
+        vec4 light = acc / wsum;
+        light.rgb /= max(light.a, 0.004);
+        // Where the blurred copy ends: its squircle, softened by the blur
+        // radius, computed exactly rather than by gating taps (which left the
+        // mip's big square texels showing as a stepped edge).
+        float copyEdge = squircleDistance(q, uArtSize) * uScale;
+        float coverage = 1.0 - smoothstep(-radius, radius, copyEdge);
+        vec3 c = light.rgb;
+        float l = dot(c, kLuma);
+        c = max(mix(vec3(l), c, uSaturation), 0.0);
+        float v = max(c.r, max(c.g, c.b));
+        // Gamma on the value only, so hue is kept. Above 1 it is bloom's
+        // threshold: bright regions glow near full, dark ones fall away faster
+        // than linearly, so a dark field never throws a visible haze.
+        c *= pow(max(v, 1e-4), uLumGamma - 1.0);
+        // Fade the copy out over the reach so the effect's box never shows.
+        float fade = sd <= 0.0 ? 1.0 : tail;
+        c = clamp(c * coverage * uGain * uStrength * fade, 0.0, 1.0);
+        float alpha = max(c.r, max(c.g, c.b));
+        float dither = (hash12(gl_FragCoord.xy) - 0.5) * (1.6 / 255.0);
+        alpha = clamp(alpha + dither * smoothstep(0.0, 0.02, alpha), 0.0, 1.0);
+        fragColor = vec4(c, alpha) * qt_Opacity;
         return;
     }
 
@@ -253,24 +307,23 @@ void main() {
     // really guarding against. A hue at full value can never be that colour, so
     // density no longer has to be given up to avoid it.
     //
-    // Which hue, though, is a second question once the sample is nearly black:
-    // its own is the noise it happens to carry. Below that the light takes the
-    // cover's average colour instead — the only defensible answer to "what
-    // colour is this black corner", and the one that keeps a black-and-crimson
-    // sleeve throwing crimson out of its dark edges. The 1x1 top of the mip
-    // chain is that average, one texel every fragment shares, and it is trusted
-    // by its own brightness exactly as the local sample is.
-    vec3 mean = sampleArt(uArtSize * 0.5, 32.0);
-    rgb = mix(litHue(mean), litHue(rgb), smoothstep(0.0, 0.06, value));
+    // Only the hue is renormalised; how much light there is stays with the
+    // sample. A black edge throws nothing, a dark one throws its own colour
+    // dimly. Near black the hue is noise (litHue fades it out), but so little
+    // light is emitted there that it does not matter.
+    rgb = litHue(rgb);
 
     float luminance = dot(rgb, kLuma);
     rgb = clamp(mix(vec3(luminance), rgb, uSaturation), 0.0, 1.0);
 
     // Brightness, spent once. uDarkLift is how much of a region's darkness is
-    // forgiven: 0 keeps emission proportional to brightness the way it was
-    // (minus the doubling), 1 ignores darkness entirely and lets a black corner
-    // throw its hue as strongly as a white one does.
-    float emitted = pow(mix(brightness, 1.0, uDarkLift), uLumGamma);
+    // forgiven: 0 keeps emission proportional to brightness, which is what a
+    // real emitter does, so black edges stay dark. Anything above zero makes a
+    // black edge glow, and since litHue is white there, it glows white. The
+    // shipped variants keep it at 0 and use uLumGamma < 1 to lift mid-tones.
+    // Near black the hue above is untrustworthy (and white), so the light is
+    // also gated out there: a black edge emits nothing rather than grey.
+    float emitted = pow(mix(brightness, 1.0, uDarkLift), uLumGamma) * smoothstep(0.02, 0.12, value);
 
     // Two lobes. The exponential rim carries the sense of a source; the
     // Gaussian tail carries the ambience. One lobe alone is a ramp. The rim is

@@ -14,7 +14,7 @@ import qs.Commons
 // the panel's background host it, and only that one.
 //
 // Declared before the host's content so the cells sit underneath it, same as
-// bar/Glitch.qml.
+// fx/Glitch.qml.
 Item {
     id: fx
 

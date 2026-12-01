@@ -6,7 +6,6 @@ import QtQuick.Effects
 import qs.Commons
 import qs.Ui
 import "MenuModel.js" as MenuModel
-import "../../fx"
 
 Item {
   id: root
@@ -89,16 +88,6 @@ Item {
       deleteTarget = null
     }
   }
-  onRevealRequestedChanged: {
-    if (revealRequested) {
-      var fresh = menuTransition.phase < 0.001
-      menuTransition.open(fresh)
-      menuBootGlitch.open(fresh)
-    } else {
-      menuTransition.close()
-      menuBootGlitch.close()
-    }
-  }
   // Bound to the central [menu] section in shell.toml via Color.qml.
   // Each color already includes its alpha companion (composed in the
   // singleton), so consumers can drop them straight into a Rectangle.
@@ -142,7 +131,7 @@ Item {
     readonly property color ink: Color.foreground
     readonly property color sep: Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.18)
     readonly property color accent: Color.accent
-    readonly property int animationDuration: 300
+    readonly property int animationDuration: Style.animationDuration
   }
 
   function finishRequest(selection) {
@@ -180,7 +169,7 @@ Item {
 
   // Height the card can devote to rows before running off the screen — or
   // past the frozen top edge once a search has pinned the card in place.
-  // Uses panel.cardTop rather than effectiveCardTop: the centered top is
+  // Uses panel.cardTop rather than the painted top: the centered top is
   // derived from the card height, which this value feeds.
   function availableRowsHeight() {
     var top = panel.cardTop >= 0 ? panel.cardTop : Style.gapsOut
@@ -200,12 +189,19 @@ Item {
   // vertical budget; the opacity fade now carries the continuation cue.
   function fittedListHeight(totals, available) {
     var count = totals.length
-    if (count === 0) return root.baseRowHeight
+    if (count === 0) return root.emptyListHeight(available)
     return Math.min(totals[count - 1], available)
   }
 
+  // The empty state is taller than a row. The list area runs on into the
+  // card's bottom padding (it is the scroll-fade runway), so a contentMargin
+  // of rows height leaves the centred column one margin clear of both edges.
+  function emptyListHeight(available) {
+    return Math.min(Math.max(root.baseRowHeight, emptyState.implicitHeight + root.contentMargin), available)
+  }
+
   function rowListHeight(_serial, _count, _filter, _divider) {
-    if (displayModel.count === 0) return root.baseRowHeight
+    if (displayModel.count === 0) return root.emptyListHeight(availableRowsHeight())
 
     var totals = []
     var total = 0
@@ -225,10 +221,10 @@ Item {
 
   function dmenuRowListHeight(_serial, _count, _filter) {
     if (root.mode === "input") return 0
-    if (displayModel.count === 0) return root.baseRowHeight
 
     var available = availableRowsHeight()
     if (root.dmenuMaxHeight > 0) available = Math.min(available, Style.space(root.dmenuMaxHeight))
+    if (displayModel.count === 0) return root.emptyListHeight(available)
 
     var totals = []
     var total = 0
@@ -533,15 +529,24 @@ Item {
     return MenuModel.displayRow(root.items, root.itemOrder, root.checkedResults, entry, detail, score, section)
   }
 
+  // Bring displayModel to `rows` in place, keyed by itemId: rows that stay
+  // are updated (and moved if they changed places) rather than destroyed, so
+  // their delegates — and the cursor rail painted on one — survive a
+  // keystroke. Only rows that genuinely left or arrived are removed/inserted.
+  function syncDisplayModel(rows) {
+    KeyedModel.sync(displayModel, rows, "itemId")
+  }
+
   function rebuildDmenuDisplay() {
-    displayModel.clear()
     root.searchDivider = false
 
     if (root.mode === "input") {
+      KeyedModel.sync(displayModel, [], "itemId")
       layoutSerial += 1
       return
     }
 
+    var rows = []
     var query = root.filterText.trim().toLowerCase()
     for (var i = 0; i < root.dmenuOptions.length; i++) {
       // An option is "<label>", "<glyph>\t<label>", or
@@ -554,7 +559,7 @@ Item {
       var detail = parts.join("\t")
       if (query && label.toLowerCase().indexOf(query) < 0
           && detail.toLowerCase().indexOf(query) < 0) continue
-      displayModel.append({
+      rows.push({
         itemId: "dmenu." + i,
         kind: "dmenu",
         glyph: icon,
@@ -573,6 +578,7 @@ Item {
       })
     }
 
+    root.syncDisplayModel(rows)
     layoutSerial += 1
 
     if (displayModel.count === 0) selectedIndex = 0
@@ -590,9 +596,10 @@ Item {
       return
     }
 
-    displayModel.clear()
-
-    if (!root.rowsLoaded) return
+    if (!root.rowsLoaded) {
+      KeyedModel.sync(displayModel, [], "itemId")
+      return
+    }
 
     var active = root.item(root.activeMenu) ? root.activeMenu : "root"
     root.activeMenu = active
@@ -653,7 +660,7 @@ Item {
       }
     }
 
-    for (var k = 0; k < rows.length; k++) displayModel.append(rows[k])
+    root.syncDisplayModel(rows)
     layoutSerial += 1
 
     if (displayModel.count === 0) selectedIndex = 0
@@ -775,14 +782,12 @@ Item {
     var row = displayModel.get(root.selectedIndex)
     if (!row || row.kind !== "app") return
     root.deleteTarget = { appId: row.appId, label: row.label }
-    deleteConfirm.selectedIndex = 1
     root.deleteConfirmOpen = true
   }
 
   function cancelDelete() {
     root.deleteConfirmOpen = false
     root.deleteTarget = null
-    deleteConfirm.selectedIndex = 1
     root.disarmPointer()
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -932,11 +937,12 @@ Item {
 
   PointerMoveGate {
     id: pointerGate
-    referenceItem: card
+    referenceItem: panel.card
   }
 
   Connections {
-    target: root.appLibrary
+    // A host without an app library leaves appLibrary undefined, not null.
+    target: root.appLibrary || null
     function onAppsChanged() {
       if (root.providersLoaded["apps"]) root.mergeAppRows()
     }
@@ -1040,16 +1046,16 @@ Item {
       if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards() })
     }
   }
-  PanelWindow {
+  // The launcher card: Ui/OverlayCard owns the open/close construct beat, the
+  // shadow, and the eased resize with its glitch; this supplies the target
+  // size and the content.
+  OverlayCard {
     id: panel
-    visible: root.revealRequested || menuTransition.phase > 0.001
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.revealRequested
     WlrLayershell.namespace: "omarchy-menu"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: root.revealRequested
-      ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    exclusionMode: ExclusionMode.Ignore
+    // The list follows the search at once; only the card eases to it.
+    contentGlitch: false
+    onOutsideClicked: root.cancel()
 
     // The card opens centered exactly as always. The first search keystroke
     // or submenu move freezes the top line where it currently sits — from
@@ -1057,447 +1063,405 @@ Item {
     // on every resize, which made the menu jump around. The rows height is
     // frozen at the same moment, so the starting menu also caps how tall the
     // card may grow from there. Closing unfreezes both.
-    property int cardTop: -1
     property int maxRowsHeight: -1
-    readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - root.cardHeight) / 2))
-    readonly property int effectiveCardTop: cardTop >= 0 ? cardTop : centeredTop
+    // The height the card is resizing to. Only a frozen top can push the card
+    // off the bottom edge (a centred one is under the 72% cap), and reading
+    // the frozen line — not the painted top — keeps this off the shown height.
+    readonly property int targetCardHeight: cardTop >= 0
+      ? Math.max(0, Math.min(root.cardHeight, height - Style.gapsOut - cardTop))
+      : root.cardHeight
+
     function freezeCardTop() {
       if (visible && cardTop < 0) {
-        cardTop = effectiveCardTop
+        cardTop = panel.card.y
         maxRowsHeight = root.visibleRowsHeight
       }
     }
     onVisibleChanged: if (!visible) { cardTop = -1; maxRowsHeight = -1 }
 
-    Rectangle {
+    cardWidth: root.cardWidth
+    cardHeight: targetCardHeight
+    cardColor: root.background
+    borderSpec: root.borderSpec
+    radius: root.frameCornerRadius
+    cornerPower: root.shell ? root.shell.contentCornerPower : 4
+    padding: root.contentMargin
+    duration: root.visualTheme.animationDuration
+    accent: root.visualTheme.accent
+    glitchTheme: root.visualTheme
+
+    Item {
+      id: keyCatcher
       anchors.fill: parent
-      color: Qt.rgba(0, 0, 0, 0.001)
-    }
+      z: root.deleteConfirmOpen ? 20 : 0
+      focus: true
 
-    MouseArea {
-      anchors.fill: parent
-      enabled: root.revealRequested
-      onClicked: root.cancel()
-    }
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (root.deleteConfirmOpen) {
+          if (deleteConfirm.handleKey(event)) event.accepted = true
+          return
+        }
 
-    // A sibling rather than the card's own `shadow`, because the card is
-    // layered for the construction glitch and a layer clips to item bounds —
-    // the tail would be cut off at the card edge.
-    CardShadow {
-      anchors.fill: card
-      radius: card.radius
-      inset: card.paintInset
-      open: root.revealRequested
-    }
-
-    BorderSurface {
-      id: card
-      width: root.cardWidth
-      height: Math.min(root.cardHeight, panel.height - Style.gapsOut - panel.effectiveCardTop)
-      radius: root.frameCornerRadius
-      anchors.horizontalCenter: parent.horizontalCenter
-      y: panel.effectiveCardTop
-      color: root.background
-      borderSpec: root.borderSpec
-      // Shadow stays a sibling above (the layer below would clip its tail), but
-      // the border fade is a colour, so the card can own it.
-      chromeOpen: root.revealRequested
-      padding: root.contentMargin
-      layer.enabled: menuTransition.layerRequired
-      layer.smooth: false
-      layer.effect: ContentGlitch {
-        sectionReveal: true
-        // The launcher is always a free-standing card, so its construction
-        // originates at the centre rather than sweeping down from the top.
-        sectionDirectional: false
-        progress: menuTransition.progress
-        quality: menuTransition.quality
-        resolutionPixels: menuTransition.resolutionPixels
-        direction: Qt.vector2d(0, 1)
-        seed: menuTransition.seed
-        splitStrength: menuTransition.splitStrength
-        splitPixels: menuTransition.splitPixels
-        corner: root.frameCornerRadius
-        cornerPower: root.shell ? root.shell.contentCornerPower : 4
-        accent: root.visualTheme.accent
+        if (event.key === Qt.Key_Delete) {
+          root.requestDeleteSelected()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Escape) {
+          if (root.filterText) root.setFilter("")
+          else root.cancel()
+          event.accepted = true
+        } else if (Util.editsFilter(event, root.filterText)) {
+          root.setFilter(Util.editedFilter(event, root.filterText))
+          event.accepted = true
+        } else if ((event.key === Qt.Key_Backspace || event.key === Qt.Key_Left) && !root.filterText) {
+          root.goBack()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Up) {
+          root.select(-1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+          root.select(1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageUp) {
+          root.select(-6)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageDown) {
+          root.select(6)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right) {
+          if (root.dmenuActive) {
+            if (root.mode === "input") root.applyDmenuSelection(root.filterText)
+            else if (displayModel.count > 0) root.activateIndex(root.cursorActive ? root.selectedIndex : 0)
+          } else if (root.cursorActive) root.activateIndex(root.selectedIndex)
+          else if (displayModel.count > 0) root.cursorActive = true
+          event.accepted = true
+        } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
+          root.setFilter(root.filterText + event.text)
+          event.accepted = true
+        }
       }
 
-      BootGlitch {
-        id: menuBootGlitch
+      ConfirmDialog {
+        id: deleteConfirm
+
         anchors.fill: parent
-        theme: root.visualTheme
-        corner: root.frameCornerRadius
-        cornerPower: root.shell ? root.shell.contentCornerPower : 4
-        resolutionPixels: menuTransition.resolutionPixels
+        opened: root.deleteConfirmOpen
+        z: 10
+        message: "Do you want to uninstall " + ((root.deleteTarget && root.deleteTarget.label) || "") + "?"
+        confirmText: "Uninstall"
+        background: root.background
+        foreground: root.foreground
+        scrim: root.scrim
+        selectedBackground: root.selectedBackground
+        selectedText: root.selectedText
+        fontFamily: root.fontFamily
+        cornerRadius: root.frameCornerRadius
+        onCanceled: root.cancelDelete()
+        onConfirmed: root.confirmDelete()
       }
+    }
 
-      MouseArea { anchors.fill: parent; onClicked: {} }
+    Column {
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.topMargin: panel.card.contentTopInset
+      anchors.rightMargin: panel.card.contentRightInset
+      anchors.leftMargin: panel.card.contentLeftInset
+      // Laid out at the target card height, not the animated one, so rows
+      // never reflow mid-resize. Let the list use the former bottom padding
+      // as fading runway; header and horizontal content keep their insets.
+      height: Math.max(0, panel.layoutHeight - panel.card.contentTopInset)
+      spacing: root.contentSpacing
+
+      Rectangle {
+        width: parent.width
+        height: root.headerHeight
+        radius: root.cornerRadius
+        color: "transparent"
+
+        Text {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.filterText || (root.dmenuActive ? (root.dmenuPrompt + "…") : ((root.item(root.activeMenu) ? (root.item(root.activeMenu).title || root.item(root.activeMenu).label) : "Go") + "…"))
+          color: root.filterText ? root.foreground : Style.secondaryText(root.foreground)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.heading
+          elide: Text.ElideRight
+        }
+
+      }
 
       Item {
-        id: keyCatcher
-        anchors.fill: parent
-        z: root.deleteConfirmOpen ? 20 : 0
-        focus: true
+        width: parent.width
+        // Use the card's actual fitted content height. Output scaling or a
+        // frozen top position can shorten the card after rows were measured.
+        height: Math.max(0, parent.height - root.headerHeight - root.contentSpacing)
 
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-          if (root.deleteConfirmOpen) {
-            if (deleteConfirm.handleKey(event)) event.accepted = true
-            return
+        ListView {
+          id: resultList
+          anchors.fill: parent
+          model: displayModel
+          clip: true
+          spacing: root.rowSpacing
+          boundsBehavior: Flickable.StopAtBounds
+          // The panel lists' row motion: survivors glide, newcomers fade in,
+          // leavers go at once. The card's edge eases on its own beat.
+          move: rowMotion.move
+          displaced: rowMotion.displaced
+
+          RowMotion { id: rowMotion }
+
+          layer.enabled: true
+          layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: listFadeMaskTexture
+            // Together these preserve the mask's 0..1 alpha ramp instead
+            // of turning every non-zero mask pixel fully opaque.
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
           }
 
-          if (event.key === Qt.Key_Delete) {
-            root.requestDeleteSelected()
-            event.accepted = true
-          } else if (event.key === Qt.Key_Escape) {
-            if (root.filterText) root.setFilter("")
-            else root.cancel()
-            event.accepted = true
-          } else if (Util.editsFilter(event, root.filterText)) {
-            root.setFilter(Util.editedFilter(event, root.filterText))
-            event.accepted = true
-          } else if ((event.key === Qt.Key_Backspace || event.key === Qt.Key_Left) && !root.filterText) {
-            root.goBack()
-            event.accepted = true
-          } else if (event.key === Qt.Key_Up) {
-            root.select(-1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Down) {
-            root.select(1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageUp) {
-            root.select(-6)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageDown) {
-            root.select(6)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right) {
-            if (root.dmenuActive) {
-              if (root.mode === "input") root.applyDmenuSelection(root.filterText)
-              else if (displayModel.count > 0) root.activateIndex(root.cursorActive ? root.selectedIndex : 0)
-            } else if (root.cursorActive) root.activateIndex(root.selectedIndex)
-            else if (displayModel.count > 0) root.cursorActive = true
-            event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
-            root.setFilter(root.filterText + event.text)
-            event.accepted = true
+          readonly property real fadeExtent: Math.min(root.scrollFadeHeight, height / 2)
+          readonly property real hiddenAbove: Math.max(0, contentY - originY)
+          readonly property real hiddenBelow: Math.max(0, originY + contentHeight - height - contentY)
+          readonly property real topFadeStrength: fadeExtent > 0
+            ? Math.min(1, hiddenAbove / fadeExtent) : 0
+          readonly property real bottomFadeStrength: fadeExtent > 0
+            ? Math.min(1, hiddenBelow / fadeExtent) : 0
+
+          section.property: "section"
+          section.criteria: ViewSection.FullString
+          section.delegate: Item {
+            required property string section
+
+            width: ListView.view.width
+            height: section === "drilldown" ? root.dividerHeight : 0
+            visible: section === "drilldown"
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.leftMargin: Style.space(4)
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+              height: Style.spacing.hairline
+              color: Util.alpha(root.foreground, 0.2)
+            }
+          }
+
+          delegate: ListItem {
+            id: row
+            required property int index
+            required property string itemId
+            required property string kind
+            required property string glyph
+            required property string iconFont
+            required property string appIcon
+            required property string appId
+            required property string label
+            required property string target
+            required property string detail
+            required property string path
+            required property string action
+            required property int childCount
+
+            readonly property bool isApp: row.kind === "app"
+            readonly property bool hasIcon: row.glyph.length > 0 || row.isApp
+
+            width: ListView.view.width
+            // The launcher/menu is the shell's large list: a row here is a
+            // primary target, not a settings line.
+            size: "large"
+            height: root.rowHeightForDetail(row.detail)
+            radius: root.cornerRadius
+            hasCursor: root.cursorActive && row.index === root.selectedIndex
+            foreground: root.foreground
+            iconVisible: row.hasIcon
+
+            icon: [
+              Text {
+                id: iconText
+                visible: row.hasIcon && !row.isApp
+                text: row.glyph
+                color: row.contentColor
+                font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
+                font.pixelSize: row.iconFontSize
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                anchors.centerIn: parent
+              },
+              Image {
+                id: appIconImage
+                visible: row.isApp
+                width: row.iconFontSize
+                height: row.iconFontSize
+                fillMode: Image.PreserveAspectFit
+                // Decode at physical pixels — a logical-size decode leaves
+                // PNG icons upscaled and blurry on HiDPI displays.
+                sourceSize.width: width * Screen.devicePixelRatio
+                sourceSize.height: height * Screen.devicePixelRatio
+                source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
+                asynchronous: true
+                anchors.centerIn: parent
+              }
+            ]
+
+            content: Column {
+              id: contentColumn
+              width: parent.width
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(3)
+
+              Text {
+                id: labelText
+                width: parent.width
+                text: row.label
+                color: row.contentColor
+                font.family: root.fontFamily
+                font.pixelSize: row.labelFontSize
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+              }
+
+              Text {
+                width: parent.width
+                text: row.detail
+                visible: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
+                color: Style.secondaryText(root.foreground)
+                font.family: root.fontFamily
+                font.pixelSize: row.detailFontSize
+                elide: Text.ElideRight
+              }
+            }
+
+            endIcon: Row {
+              id: trail
+              width: Style.space(14)
+              // The slot hugs this Row (ListItem.endSlotWidth reads the
+              // slot's childrenRect), so the Row must not position itself
+              // from the slot's width: centerIn closed that into a binding
+              // loop. It is the slot's only child, so sitting at x 0 is
+              // right-aligned and centred at once.
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: 0
+
+              Text {
+                visible: false
+                text: row.childCount
+                color: Style.tertiaryText(root.foreground)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+                anchors.verticalCenter: parent.verticalCenter
+              }
+
+              Text {
+                text: row.kind === "menu" || row.kind === "link" ? "›" : ""
+                color: row.contentColor
+                opacity: row.kind === "menu" || row.kind === "link" ? 0.36 : 0
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.heading
+                font.weight: Font.Normal
+                anchors.verticalCenter: parent.verticalCenter
+              }
+            }
+
+            MouseArea {
+              id: mouseArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onEntered: root.selectFromPointer(row.index, row, {
+                x: mouseArea.mouseX,
+                y: mouseArea.mouseY
+              })
+              onPositionChanged: function(mouse) {
+                root.selectFromPointer(row.index, row, mouse)
+              }
+              onClicked: {
+                root.cursorActive = true
+                root.selectedIndex = row.index
+                root.activateIndex(row.index, true)
+              }
+            }
           }
         }
 
-        ConfirmDialog {
-          id: deleteConfirm
+        // Alpha-only scroll mask: rows genuinely fade away instead of being
+        // covered by a background-coloured scrim. Edge strength follows the
+        // amount of hidden content, so the first and last rows remain solid
+        // when the corresponding edge has been reached.
+        Rectangle {
+          id: listFadeMask
 
           anchors.fill: parent
-          opened: root.deleteConfirmOpen
-          z: 10
-          message: "Do you want to uninstall " + ((root.deleteTarget && root.deleteTarget.label) || "") + "?"
-          confirmText: "Uninstall"
-          background: root.background
-          foreground: root.foreground
-          scrim: root.scrim
-          selectedBackground: root.selectedBackground
-          selectedText: root.selectedText
-          fontFamily: root.fontFamily
-          cornerRadius: root.frameCornerRadius
-          onCanceled: root.cancelDelete()
-          onConfirmed: root.confirmDelete()
+          gradient: Gradient {
+            orientation: Gradient.Vertical
+            GradientStop {
+              position: 0
+              color: Qt.rgba(1, 1, 1, 1 - resultList.topFadeStrength)
+            }
+            GradientStop {
+              position: resultList.height > 0 ? resultList.fadeExtent / resultList.height : 0
+              color: "white"
+            }
+            GradientStop {
+              position: resultList.height > 0 ? 1 - resultList.fadeExtent / resultList.height : 1
+              color: "white"
+            }
+            GradientStop {
+              position: 1
+              color: Qt.rgba(1, 1, 1, 1 - resultList.bottomFadeStrength)
+            }
+          }
         }
-      }
 
-      Column {
-        anchors.fill: parent
-        anchors.topMargin: card.contentTopInset
-        anchors.rightMargin: card.contentRightInset
-        // Let the list use the former bottom padding as fading runway. Header
-        // and horizontal content keep their normal insets.
-        anchors.bottomMargin: 0
-        anchors.leftMargin: card.contentLeftInset
-        spacing: root.contentSpacing
+        ShaderEffectSource {
+          id: listFadeMaskTexture
 
-        Rectangle {
+          anchors.fill: listFadeMask
+          sourceItem: listFadeMask
+          live: true
+          hideSource: true
+          visible: false
+        }
+
+        Column {
+          id: emptyState
+          anchors.centerIn: parent
+          // The card may be narrower than the message (dmenu callers pick
+          // the width), so the column spans the list rather than a fixed run.
           width: parent.width
-          height: root.headerHeight
-          radius: root.cornerRadius
-          color: "transparent"
+          spacing: Style.space(8)
+          visible: displayModel.count === 0 && root.mode !== "input"
 
           Text {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.filterText || (root.dmenuActive ? (root.dmenuPrompt + "…") : ((root.item(root.activeMenu) ? (root.item(root.activeMenu).title || root.item(root.activeMenu).label) : "Go") + "…"))
-            color: root.filterText ? root.foreground : Style.secondaryText(root.foreground)
+            text: "󰈉"
+            color: root.selectedText
+            opacity: 0.8
             font.family: root.fontFamily
-            font.pixelSize: Style.font.heading
-            elide: Text.ElideRight
+            font.pixelSize: Style.font.displayLarge
+            horizontalAlignment: Text.AlignHCenter
+            width: parent.width
           }
 
-        }
-
-        Item {
-          width: parent.width
-          // Use the card's actual fitted content height. Output scaling or a
-          // frozen top position can shorten the card after rows were measured.
-          height: Math.max(0, parent.height - root.headerHeight - root.contentSpacing)
-
-          ListView {
-            id: resultList
-            anchors.fill: parent
-            model: displayModel
-            clip: true
-            spacing: root.rowSpacing
-            boundsBehavior: Flickable.StopAtBounds
-            layer.enabled: true
-            layer.effect: MultiEffect {
-              maskEnabled: true
-              maskSource: listFadeMaskTexture
-              // Together these preserve the mask's 0..1 alpha ramp instead
-              // of turning every non-zero mask pixel fully opaque.
-              maskThresholdMin: 0.5
-              maskSpreadAtMin: 1
-            }
-
-            readonly property real fadeExtent: Math.min(root.scrollFadeHeight, height / 2)
-            readonly property real hiddenAbove: Math.max(0, contentY - originY)
-            readonly property real hiddenBelow: Math.max(0, originY + contentHeight - height - contentY)
-            readonly property real topFadeStrength: fadeExtent > 0
-              ? Math.min(1, hiddenAbove / fadeExtent) : 0
-            readonly property real bottomFadeStrength: fadeExtent > 0
-              ? Math.min(1, hiddenBelow / fadeExtent) : 0
-
-            section.property: "section"
-            section.criteria: ViewSection.FullString
-            section.delegate: Item {
-              required property string section
-
-              width: ListView.view.width
-              height: section === "drilldown" ? root.dividerHeight : 0
-              visible: section === "drilldown"
-
-              Rectangle {
-                anchors.left: parent.left
-                anchors.leftMargin: Style.space(4)
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(4)
-                anchors.verticalCenter: parent.verticalCenter
-                height: Style.spacing.hairline
-                color: Util.alpha(root.foreground, 0.2)
-              }
-            }
-
-            delegate: ListItem {
-              id: row
-              required property int index
-              required property string itemId
-              required property string kind
-              required property string glyph
-              required property string iconFont
-              required property string appIcon
-              required property string appId
-              required property string label
-              required property string target
-              required property string detail
-              required property string path
-              required property string action
-              required property int childCount
-
-              readonly property bool isApp: row.kind === "app"
-              readonly property bool hasIcon: row.glyph.length > 0 || row.isApp
-
-              width: ListView.view.width
-              // The launcher/menu is the shell's large list: a row here is a
-              // primary target, not a settings line.
-              size: "large"
-              height: root.rowHeightForDetail(row.detail)
-              radius: root.cornerRadius
-              hasCursor: root.cursorActive && row.index === root.selectedIndex
-              foreground: root.foreground
-              iconVisible: row.hasIcon
-
-              icon: [
-                Text {
-                  id: iconText
-                  visible: row.hasIcon && !row.isApp
-                  text: row.glyph
-                  color: row.contentColor
-                  font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
-                  font.pixelSize: row.iconFontSize
-                  horizontalAlignment: Text.AlignHCenter
-                  verticalAlignment: Text.AlignVCenter
-                  anchors.centerIn: parent
-                },
-                Image {
-                  id: appIconImage
-                  visible: row.isApp
-                  width: row.iconFontSize
-                  height: row.iconFontSize
-                  fillMode: Image.PreserveAspectFit
-                  // Decode at physical pixels — a logical-size decode leaves
-                  // PNG icons upscaled and blurry on HiDPI displays.
-                  sourceSize.width: width * Screen.devicePixelRatio
-                  sourceSize.height: height * Screen.devicePixelRatio
-                  source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
-                  asynchronous: true
-                  anchors.centerIn: parent
-                }
-              ]
-
-              content: Column {
-                id: contentColumn
-                width: parent.width
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(3)
-
-                Text {
-                  id: labelText
-                  width: parent.width
-                  text: row.label
-                  color: row.contentColor
-                  font.family: root.fontFamily
-                  font.pixelSize: row.labelFontSize
-                  font.weight: Font.Medium
-                  elide: Text.ElideRight
-                }
-
-                Text {
-                  width: parent.width
-                  text: row.detail
-                  visible: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
-                  color: Style.secondaryText(root.foreground)
-                  font.family: root.fontFamily
-                  font.pixelSize: row.detailFontSize
-                  elide: Text.ElideRight
-                }
-              }
-
-              endIcon: Row {
-                id: trail
-                width: Style.space(14)
-                anchors.centerIn: parent
-                spacing: 0
-
-                Text {
-                  visible: false
-                  text: row.childCount
-                  color: Style.tertiaryText(root.foreground)
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Text {
-                  text: row.kind === "menu" || row.kind === "link" ? "›" : ""
-                  color: row.contentColor
-                  opacity: row.kind === "menu" || row.kind === "link" ? 0.36 : 0
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.heading
-                  font.weight: Font.Normal
-                  anchors.verticalCenter: parent.verticalCenter
-                }
-              }
-
-              MouseArea {
-                id: mouseArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: root.selectFromPointer(row.index, row, {
-                  x: mouseArea.mouseX,
-                  y: mouseArea.mouseY
-                })
-                onPositionChanged: function(mouse) {
-                  root.selectFromPointer(row.index, row, mouse)
-                }
-                onClicked: {
-                  root.cursorActive = true
-                  root.selectedIndex = row.index
-                  root.activateIndex(row.index, true)
-                }
-              }
-            }
+          Text {
+            text: root.filterText ? "No matches for “" + root.filterText + "”" : "Nothing here yet"
+            color: Style.secondaryText(root.foreground)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.title
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle
+            width: parent.width
           }
-
-          // Alpha-only scroll mask: rows genuinely fade away instead of being
-          // covered by a background-coloured scrim. Edge strength follows the
-          // amount of hidden content, so the first and last rows remain solid
-          // when the corresponding edge has been reached.
-          Rectangle {
-            id: listFadeMask
-
-            anchors.fill: parent
-            gradient: Gradient {
-              orientation: Gradient.Vertical
-              GradientStop {
-                position: 0
-                color: Qt.rgba(1, 1, 1, 1 - resultList.topFadeStrength)
-              }
-              GradientStop {
-                position: resultList.height > 0 ? resultList.fadeExtent / resultList.height : 0
-                color: "white"
-              }
-              GradientStop {
-                position: resultList.height > 0 ? 1 - resultList.fadeExtent / resultList.height : 1
-                color: "white"
-              }
-              GradientStop {
-                position: 1
-                color: Qt.rgba(1, 1, 1, 1 - resultList.bottomFadeStrength)
-              }
-            }
-          }
-
-          ShaderEffectSource {
-            id: listFadeMaskTexture
-
-            anchors.fill: listFadeMask
-            sourceItem: listFadeMask
-            live: true
-            hideSource: true
-            visible: false
-          }
-
-          Column {
-            anchors.centerIn: parent
-            spacing: Style.space(8)
-            visible: displayModel.count === 0 && root.mode !== "input"
-
-            Text {
-              text: "󰈉"
-              color: root.selectedText
-              opacity: 0.8
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.displayLarge
-              horizontalAlignment: Text.AlignHCenter
-              width: Style.space(320)
-            }
-
-            Text {
-              text: root.filterText ? "No matches for “" + root.filterText + "”" : "Nothing here yet"
-              color: Style.secondaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              horizontalAlignment: Text.AlignHCenter
-              width: Style.space(320)
-            }
-          }
-        }
-
-        Item {
-          width: parent.width
-          height: 0
         }
       }
+
+      Item {
+        width: parent.width
+        height: 0
+      }
     }
-  }
-
-  PanelGlitchTransition {
-    id: menuTransition
-    duration: root.visualTheme.animationDuration
-    closeDurationFactor: 1
-    freeStanding: true
-  }
-
-  Component.onCompleted: {
-    menuTransition.stopAt(root.revealRequested ? 1 : 0)
-    menuBootGlitch.stopAt(root.revealRequested ? 1 : 0)
   }
 }

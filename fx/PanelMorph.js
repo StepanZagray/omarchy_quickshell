@@ -138,6 +138,8 @@ function hasRemoval(fromRect, toRect) {
         || bottom(b) < bottom(a) - 0.5;
 }
 
+// The share of the beat a morph retargeted at `phase` (its eased progress)
+// had left; Chrome/FrameBorder floors it so a late retarget still eases.
 function geometryDurationFactor(fromRect, toRect, phase) {
     const elapsed = Math.max(0, Math.min(1, Number(phase) || 0));
     return Math.max(0, 1 - elapsed);

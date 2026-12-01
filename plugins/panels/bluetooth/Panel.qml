@@ -3,22 +3,11 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Ui
 
 Panel {
-    // The way back down. The BlueZ discovery session behind adapter.discovering
-    // is held by quickshell's D-Bus connection, so nothing ends it at close:
-    // without this timer, one visit to the panel left the radio in inquiry
-    // until the next shell restart, starving A2DP audio on the same controller
-    // into stutters.
-    // Not adapter.enabled: that writes BlueZ's Powered, which nothing persists, so
-    // the adapter came back on at the next boot. omarchy-bluetooth-power moves the
-    // rfkill soft block instead, which systemd-rfkill restores across reboots.
-    // Powered still follows the block, so the switch and icon read it as before.
-
     id: root
 
     // Address -> "connecting" | "disconnecting" | "forgetting".
@@ -26,7 +15,7 @@ Panel {
     // this map only keeps the panel responsive while BlueZ catches up.
     property var pendingActions: ({
     })
-    // Injection seam. The design lab supplies an in-memory adapter and device
+    // Injection seam. tests/fixtures/panels/bluetooth.qml supplies an in-memory adapter and device
     // list so the panel's own actions can be exercised without a radio;
     // production leaves this on the real Bluetooth singleton.
     property var bluetooth: Bluetooth
@@ -57,8 +46,6 @@ Panel {
 
         return "󰂯";
     }
-    property int phraseIndex: 0
-    readonly property var activePhrases: ["Untangling wires", "Streaming vikings", "Pairing mysteries", "Herding headsets", "Taming radios", "Summoning speakers", "Wrangling codecs", "Polishing packets"]
     readonly property bool rotatingPhrases: adapter && adapter.enabled
     readonly property string heroStatusText: {
         if (!adapter)
@@ -67,7 +54,7 @@ Panel {
         if (!adapter.enabled)
             return "Turned Off";
 
-        return activePhrases[phraseIndex % activePhrases.length];
+        return hero.phrase;
     }
     // What the list area says when there is nothing to list.
     readonly property bool listEmpty: connectedDevices.length === 0 && scrollRows.length === 0
@@ -91,13 +78,25 @@ Panel {
     property int selectedIndex: 0
     property bool actionFocused: false
     property bool cursorActive: false
+    // Forgetting a device tears up its BlueZ pairing record, so every route to
+    // it stops here first. Only the address and label are held while the
+    // question is up -- this panel's rule is that nothing outlives a row
+    // holding a Device wrapper, so the backend object is resolved again when
+    // the answer arrives.
+    property bool forgetConfirmOpen: false
+    property string forgetAddress: ""
+    property string forgetLabel: ""
     // Stable identity for the focused device. Devices move between sections as
     // they connect, disconnect, pair, or get forgotten, so follow the BlueZ
     // address across section changes instead of preserving a stale row index.
     property string focusedDeviceAddress: ""
+    property bool cursorResyncing: false
+    property bool rowModelsReady: false
     // "header" is a virtual section for the hero Bluetooth on/off toggle; it
     // sits above the device sections so the adapter can be toggled by keyboard
     // even when it is off and no device rows exist.
+    // ConfirmDialog's implicitHeight already carries its own margin.
+    readonly property real forgetDialogHeight: forgetConfirmOpen ? confirmCardHeight() : 0
     readonly property bool headerHasCursor: cursorActive && focusSection === "header"
     readonly property string toggleHint: root.adapter && root.adapter.enabled ? "Turn Bluetooth off" : "Turn Bluetooth on"
     readonly property var visibleSections: {
@@ -144,6 +143,117 @@ Panel {
 
     function deviceLabel(device) {
         return Model.deviceLabel(device);
+    }
+
+    // Flat ListModel roles for one row. Primitives only (see Model.deviceRow):
+    // the row's volatile fields are rewritten in place by syncRowModel, so a
+    // battery tick or state change updates the existing delegate instead of
+    // rebuilding the list.
+    function rowRoles(dev, section, indexInSection, sectionTitle) {
+        return {
+            "address": dev.address,
+            "name": dev.name,
+            "deviceName": dev.deviceName,
+            "connected": dev.connected,
+            "state": dev.state,
+            "batteryAvailable": dev.batteryAvailable,
+            "battery": dev.battery,
+            "pairing": dev.pairing,
+            "section": section,
+            "indexInSection": indexInSection,
+            "sectionTitle": sectionTitle
+        };
+    }
+
+    // Keyed diff of a row array into a persistent ListModel: remove, move,
+    // insert and setProperty only what changed, so delegates (and the
+    // ListView's scroll position and current row) survive every update and
+    // add/move/displaced transitions have real model operations to animate.
+    function syncRowModel(model, rows, scrolled) {
+        var wanted = [];
+        var seen = ({
+        });
+        for (var i = 0; i < rows.length; i++) {
+            var dev = scrolled ? rows[i].dev : rows[i];
+            if (!dev || !dev.address || seen[dev.address])
+                continue;
+
+            seen[dev.address] = true;
+            var section = scrolled ? rows[i].section : "connected";
+            var prev = wanted.length > 0 ? wanted[wanted.length - 1] : null;
+            var title = scrolled && (!prev || prev.section !== section) ? (section === "known" ? "PAIRED" : "AVAILABLE") : "";
+            wanted.push(rowRoles(dev, section, scrolled ? rows[i].indexInSection : i, title));
+        }
+        // Update surviving rows first. A row that becomes (or stops being) the
+        // head of its section changes height here, before any remove/insert
+        // starts a displaced transition: a height change landing mid-transition
+        // left the next row parked over it at the stale target.
+        var wantedAt = ({
+        });
+        for (var w = 0; w < wanted.length; w++) wantedAt[wanted[w].address] = wanted[w]
+        for (var u = 0; u < model.count; u++) {
+            var live = model.get(u);
+            var next = wantedAt[live.address];
+            if (!next)
+                continue;
+
+            for (var role in next) {
+                if (live[role] !== next[role])
+                    model.setProperty(u, role, next[role]);
+
+            }
+        }
+        for (var r = model.count - 1; r >= 0; r--) {
+            if (!seen[model.get(r).address])
+                model.remove(r, 1);
+
+        }
+        for (var k = 0; k < wanted.length; k++) {
+            var want = wanted[k];
+            var at = -1;
+            for (var m = k; m < model.count; m++) {
+                if (model.get(m).address === want.address) {
+                    at = m;
+                    break;
+                }
+            }
+            if (at < 0) {
+                model.insert(k, want);
+                continue;
+            }
+            if (at !== k)
+                model.move(at, k, 1);
+
+            var cur = model.get(k);
+            for (var key in want) {
+                if (cur[key] !== want[key])
+                    model.setProperty(k, key, want[key]);
+
+            }
+        }
+    }
+
+    // The delegate's view of its row, rebuilt from the model roles.
+    function rowDevice(m) {
+        return {
+            "address": m.address,
+            "name": m.name,
+            "deviceName": m.deviceName,
+            "connected": m.connected,
+            "state": m.state,
+            "batteryAvailable": m.batteryAvailable,
+            "battery": m.battery,
+            "pairing": m.pairing
+        };
+    }
+
+    function syncListCurrent() {
+        deviceListView.currentIndex = root.scrollRowIndex;
+        // Only chase the cursor while the keyboard owns it: discovery churn
+        // (which also shifts this index) must not yank a mouse-scrolled list.
+        if (deviceListView.currentIndex >= 0 && root.cursorActive)
+            deviceListView.keepCurrentVisible();
+
     }
 
     function isUuidLike(value) {
@@ -209,18 +319,21 @@ Panel {
     // resolve the backend object here rather than holding a wrapper that can
     // dangle mid-incubation. `devices` is already the raw device array (see the
     // property declaration), so it is iterated directly.
-    function deviceFor(row) {
-        if (!row || !row.dev)
+    function deviceForAddress(address) {
+        if (!address)
             return null;
 
-        var addr = row.dev.address || "";
         var devs = devices || [];
         for (var i = 0; i < devs.length; i++) {
-            if ((devs[i].address || "") === addr)
+            if ((devs[i].address || "") === address)
                 return devs[i];
 
         }
         return null;
+    }
+
+    function deviceFor(row) {
+        return row && row.dev ? deviceForAddress(row.dev.address || "") : null;
     }
 
     // A row opens a section when it is the first of its kind in the flat list.
@@ -273,7 +386,7 @@ Panel {
             "deviceName": device && device.deviceName ? device.deviceName : ""
         };
         pendingAudioOutputAttempts = 0;
-        audioSwitchTimer.restart();
+        backend.restartAudioSwitch();
     }
 
     function switchPendingAudioOutput() {
@@ -284,7 +397,7 @@ Panel {
         if (sink) {
             setDefaultAudioSink(sink);
             pendingAudioOutputDevice = null;
-            audioSwitchTimer.stop();
+            backend.stopAudioSwitch();
             return ;
         }
         pendingAudioOutputAttempts += 1;
@@ -292,7 +405,7 @@ Panel {
             pendingAudioOutputDevice = null;
             return ;
         }
-        audioSwitchTimer.restart();
+        backend.restartAudioSwitch();
     }
 
     function deviceAt(section, index) {
@@ -314,7 +427,7 @@ Panel {
 
         pendingActions = Model.withPendingAction(pendingActions, address, action);
         if (action)
-            pendingTimeout.restart();
+            backend.armPendingTimeout();
 
     }
 
@@ -323,7 +436,7 @@ Panel {
     }
 
     // The single place this panel spawns the device helper, kept as its own step
-    // so the design lab can run every device action — pending state, row states,
+    // so a test fixture can run every device action — pending state, row states,
     // cursor moves — with nothing to spawn.
     function runDeviceCommand(action, address) {
         Quickshell.execDetached(deviceCommand(action, address));
@@ -366,6 +479,54 @@ Panel {
             return ;
 
         runDeviceAction(device, "forget", "forgetting");
+    }
+
+    // Every path that means "forget this device" comes through here.
+    function requestForgetDevice(device) {
+        if (!device || !device.address)
+            return ;
+
+        root.forgetAddress = device.address;
+        root.forgetLabel = deviceLabel(device);
+        root.forgetConfirmOpen = true;
+    }
+
+    // Which button the confirmation is sitting on. Published so a test fixture
+    // can assert that the destructive one is never the preselected one.
+    function forgetConfirmSelection() {
+        return forgetConfirm.selectedIndex;
+    }
+
+    // Ui/ConfirmDialog publishes its implicit height (card plus margin); the
+    // child walk below is only a fallback for an older dialog.
+    function confirmCardHeight() {
+        if (forgetConfirm.implicitHeight > 0)
+            return forgetConfirm.implicitHeight;
+
+        var layers = forgetConfirm.children;
+        for (var i = 0; i < layers.length; i++) {
+            var kids = layers[i].children;
+            for (var j = 0; j < kids.length; j++) {
+                if (kids[j].contentTopInset !== undefined)
+                    return kids[j].height;
+
+            }
+        }
+        return 0;
+    }
+
+    function cancelForgetDevice() {
+        root.forgetConfirmOpen = false;
+        root.forgetAddress = "";
+        root.forgetLabel = "";
+    }
+
+    function confirmForgetDevice() {
+        var address = root.forgetAddress;
+        root.forgetConfirmOpen = false;
+        root.forgetAddress = "";
+        root.forgetLabel = "";
+        forgetDevice(deviceForAddress(address));
     }
 
     function syncPendingActions() {
@@ -474,6 +635,9 @@ Panel {
     }
 
     function activateCursor() {
+        // A regroup may still have its resync queued; act on the device the
+        // cursor names, not the row that slid under a stale index.
+        resyncCursor();
         if (focusSection === "header") {
             toggleBluetooth();
             return ;
@@ -504,6 +668,7 @@ Panel {
 
     // 'x' forgets remembered devices. For connected devices this first
     // disconnects, then removes the BlueZ pairing record via omarchy-bluetooth-device.
+    // It asks first: the record is not recoverable from the panel.
     function deleteSelected() {
         if (focusSection !== "known" && focusSection !== "connected")
             return ;
@@ -512,7 +677,7 @@ Panel {
         if (!dev)
             return ;
 
-        forgetDevice(dev);
+        requestForgetDevice(dev);
     }
 
     // Another per-monitor instance of this widget whose panel is open, if any.
@@ -533,32 +698,52 @@ Panel {
     }
 
     function updateFocusedAddress() {
+        // Only a real move (keys, hover, open) names the focused device. A
+        // resync or clamp repositions the cursor *around* that name and must
+        // not overwrite it with whatever row happens to sit at the stale index.
+        if (cursorResyncing)
+            return ;
+
         var d = deviceAt(focusSection, selectedIndex);
         focusedDeviceAddress = d ? (d.address || "") : "";
     }
 
-    function reselectFocusedDevice() {
-        if (focusedDeviceAddress === "") {
-            clampCursor();
-            return ;
-        }
-        var sections = ["connected", "known", "discovered"];
-        for (var s = 0; s < sections.length; s++) {
-            var section = sections[s];
-            if (!sectionVisible(section))
-                continue;
+    // Follows the focused device across a regroup. Runs once per change, a turn
+    // after it (Qt.callLater), so every derived list — deviceGroups,
+    // visibleSections, the row models — is settled before it reads them. The
+    // old per-list handlers ran three times mid-update against stale sections
+    // and wrote the clamped row's address back as the focus, so a pairing
+    // device handed the cursor to its neighbour.
+    function resyncCursor() {
+        cursorResyncing = true;
+        try {
+            if (focusSection !== "header" && focusedDeviceAddress !== "") {
+                var sections = ["connected", "known", "discovered"];
+                var found = false;
+                for (var s = 0; s < sections.length && !found; s++) {
+                    var section = sections[s];
+                    if (!sectionVisible(section))
+                        continue;
 
-            var list = devicesForSection(section);
-            for (var i = 0; i < list.length; i++) {
-                if (list[i] && list[i].address === focusedDeviceAddress) {
-                    focusSection = section;
-                    selectedIndex = i;
-                    clampCursor();
-                    return ;
+                    var list = devicesForSection(section);
+                    for (var i = 0; i < list.length; i++) {
+                        if (list[i] && list[i].address === focusedDeviceAddress) {
+                            focusSection = section;
+                            selectedIndex = i;
+                            found = true;
+                            break;
+                        }
+                    }
                 }
             }
+            clampCursor();
+        } finally {
+            cursorResyncing = false;
         }
-        clampCursor();
+    }
+
+    function scheduleCursorResync() {
+        Qt.callLater(root.resyncCursor);
     }
 
     function clampCursor() {
@@ -595,6 +780,10 @@ Panel {
 
     }
 
+    // Not adapter.enabled: that writes BlueZ's Powered, which nothing persists, so
+    // the adapter came back on at the next boot. omarchy-bluetooth-power moves the
+    // rfkill soft block instead, which systemd-rfkill restores across reboots.
+    // Powered still follows the block, so the switch and icon read it as before.
     // Asking for a direction rather than a toggle: the helper runs detached and the
     // switch only moves once BlueZ catches up, so a second click inside that window
     // would re-read the old state and undo the first.
@@ -605,12 +794,23 @@ Panel {
         Quickshell.execDetached(["omarchy-bluetooth-power", adapter.enabled ? "off" : "on"]);
     }
 
+    ListModel {
+        id: connectedModel
+    }
+
+    ListModel {
+        id: scrollModel
+    }
+
     moduleName: "omarchy.bluetooth"
     ipcTarget: "omarchy.bluetooth"
     // manageIpc: false so this panel can own the single IpcHandler the target
-    // permits — needed for the toggleBluetooth method below.
+    // permits — needed for the toggleBluetooth method in BluetoothBackend.qml.
     manageIpc: false
     onOpenedChanged: {
+        // A question the panel is no longer showing must not survive to be
+        // answered by the next open.
+        cancelForgetDevice();
         if (opened) {
             // Adopt a discovery session that is already running — a popout handoff
             // from another monitor, or one leaked by an instance that could not
@@ -632,23 +832,28 @@ Panel {
             }
             actionFocused = false;
             cursorActive = false;
+            // Same values as last time emit nothing, so name the device here.
+            updateFocusedAddress();
         }
     }
     onSelectedIndexChanged: updateFocusedAddress()
     onFocusSectionChanged: updateFocusedAddress()
-    onConnectedDevicesChanged: {
-        reselectFocusedDevice();
+    onDeviceGroupsChanged: {
+        scheduleCursorResync();
         syncPendingActions();
     }
-    onKnownDevicesChanged: {
-        reselectFocusedDevice();
-        syncPendingActions();
+    onVisibleSectionsChanged: scheduleCursorResync()
+    onConnectedRowsChanged: syncRowModel(connectedModel, connectedRows, false)
+    onScrollRowsChanged: {
+        syncRowModel(scrollModel, scrollRows, true);
+        Qt.callLater(root.syncListCurrent);
     }
-    onDiscoveredDevicesChanged: {
-        reselectFocusedDevice();
-        syncPendingActions();
+    onScrollRowIndexChanged: Qt.callLater(root.syncListCurrent)
+    Component.onCompleted: {
+        syncRowModel(connectedModel, connectedRows, false);
+        syncRowModel(scrollModel, scrollRows, true);
+        rowModelsReady = true;
     }
-    onVisibleSectionsChanged: clampCursor()
     visible: adapter !== null
     implicitWidth: button.implicitWidth
     implicitHeight: button.implicitHeight
@@ -672,167 +877,11 @@ Panel {
 
     }
 
-    // BlueZ rejects StartDiscovery while the adapter is still powering up, and
-    // discovery can also time out on its own. While the panel is open, keep
-    // nudging it back on so an enabled adapter is always scanning.
-    Timer {
-        id: discoveryRetry
+    // Discovery start/stop, pending/audio-switch timers and the IPC target.
+    BluetoothBackend {
+        id: backend
 
-        interval: 1000
-        repeat: true
-        triggeredOnStart: true
-        running: root.opened && root.adapter !== null && root.adapter.enabled && !root.adapter.discovering
-        onTriggered: {
-            root.owesDiscoveryStop = true;
-            root.adapter.discovering = true;
-        }
-    }
-
-    // A timer bound to the confirmed state rather than a write at close time:
-    // quickshell only forwards a discovering write that differs from the last
-    // state BlueZ reported, so a stop issued while a just-fired StartDiscovery
-    // is still awaiting confirmation would be swallowed and leak the session.
-    // Binding to adapter.discovering means a confirmation landing at any point
-    // after close re-arms the stop, and a reopen inside the first interval
-    // keeps the scan running uninterrupted. Attempts are bounded so a session
-    // some other BlueZ client keeps up cannot draw StopDiscovery fire forever.
-    Timer {
-        id: discoveryStop
-
-        property int attempts: 0
-
-        interval: 1000
-        repeat: true
-        running: !root.opened && root.owesDiscoveryStop && root.adapter !== null && root.adapter.discovering === true
-        onRunningChanged: {
-            if (running) {
-                attempts = 0;
-            }
-        }
-        onTriggered: {
-            // The scan now serves the open panel, so the debt moves with it — B may
-            // have opened before BlueZ confirmed A's start, in which case B's own
-            // open-time adoption saw nothing to adopt.
-            var sibling = root.openSibling();
-            if (sibling) {
-                sibling.owesDiscoveryStop = true;
-                root.owesDiscoveryStop = false;
-                return ;
-            }
-            attempts += 1;
-            if (attempts > 3) {
-                root.owesDiscoveryStop = false;
-                return ;
-            }
-            root.adapter.discovering = false;
-        }
-    }
-
-    // The debt is settled the moment BlueZ reports discovery down — whether
-    // because the stop above landed or the session ended some other way — so a
-    // stale claim never touches a scan another client starts later. While the
-    // panel is open, discoveryRetry re-incurs it as it restarts the scan.
-    Connections {
-        function onDiscoveringChanged() {
-            if (!root.adapter.discovering)
-                root.owesDiscoveryStop = false;
-
-        }
-
-        target: root.adapter
-    }
-
-    Timer {
-        id: pendingTimeout
-
-        interval: 20000
-        repeat: false
-        onTriggered: root.pendingActions = ({
-        })
-    }
-
-    Timer {
-        id: audioSwitchTimer
-
-        interval: 500
-        repeat: false
-        onTriggered: root.switchPendingAudioOutput()
-    }
-
-    Timer {
-        id: phraseTimer
-
-        interval: 2800
-        running: root.opened && root.rotatingPhrases
-        repeat: true
-        onTriggered: phraseSwap.restart()
-    }
-
-    SequentialAnimation {
-        id: phraseSwap
-
-        PropertyAnimation {
-            target: heroStatus
-            property: "opacity"
-            to: 0
-            duration: 180
-            easing.type: Easing.OutQuad
-        }
-
-        ScriptAction {
-            script: root.phraseIndex = (root.phraseIndex + 1) % root.activePhrases.length
-        }
-
-        PropertyAnimation {
-            target: heroStatus
-            property: "opacity"
-            to: 1
-            duration: 260
-            easing.type: Easing.InQuad
-        }
-
-    }
-
-    Connections {
-        function onRotatingPhrasesChanged() {
-            if (!root.rotatingPhrases) {
-                phraseSwap.stop();
-                heroStatus.opacity = 1;
-            }
-        }
-
-        target: root
-    }
-
-    IpcHandler {
-        function open() {
-            root.open();
-        }
-
-        function close() {
-            root.close();
-        }
-
-        function show() {
-            root.open();
-        }
-
-        function hide() {
-            root.close();
-        }
-
-        function toggle() {
-            root.toggle();
-        }
-
-        function toggleBluetooth() {
-            root.toggleBluetooth();
-        }
-
-        target: "omarchy.bluetooth"
-        // Off in the design lab, which drives the panel directly and must never
-        // register a live shell target.
-        enabled: root.bluetooth === Bluetooth
+        panel: root
     }
 
     BarIconButton {
@@ -858,13 +907,27 @@ Panel {
         open: root.opened
         focusTarget: keyCatcher
         contentWidth: panel.fittedContentWidth(Style.space(380))
-        contentHeight: panel.fittedContentHeight(column.implicitHeight)
+        // The forget dialog is sized by its message, not by the column, so a
+        // short panel has to grow to hold it while it is up.
+        contentHeight: panel.fittedContentHeight(Math.max(column.implicitHeight, root.forgetDialogHeight))
 
         PanelKeyCatcher {
             id: keyCatcher
 
             anchors.fill: parent
+            // `x` forgets the device under the cursor. Opt-in because the
+            // catcher leaves it off by default; safe here because it only opens
+            // the confirmation below.
+            deleteKeyEnabled: true
             onMoveRequested: function(dx, dy) {
+                // While the confirmation is up it owns the keyboard: h/l walk
+                // its two buttons and nothing reaches the panel behind it.
+                if (root.forgetConfirmOpen) {
+                    if (dx !== 0)
+                        forgetConfirm.toggleSelection();
+
+                    return ;
+                }
                 if (!root.cursorActive) {
                     root.cursorActive = true;
                     return ;
@@ -875,20 +938,40 @@ Panel {
                     root.moveCursorH(dx);
             }
             onActivateRequested: {
+                if (root.forgetConfirmOpen) {
+                    forgetConfirm.activateSelection();
+                    return ;
+                }
                 if (root.cursorActive) {
                     root.activateCursor();
                 }
             }
-            onCloseRequested: root.close()
+            onCloseRequested: {
+                if (root.forgetConfirmOpen) {
+                    root.cancelForgetDevice();
+                    return ;
+                }
+                root.close();
+            }
             onTabRequested: function(direction) {
+                if (root.forgetConfirmOpen) {
+                    forgetConfirm.toggleSelection();
+                    return ;
+                }
                 root.switchPanel(direction);
             }
             onDeleteRequested: {
+                if (root.forgetConfirmOpen)
+                    return ;
+
                 if (root.cursorActive) {
                     root.deleteSelected();
                 }
             }
             onTextKey: function(t) {
+                if (root.forgetConfirmOpen)
+                    return ;
+
                 if (t === "b" || t === "B")
                     root.toggleBluetooth();
 
@@ -900,85 +983,10 @@ Panel {
                 anchors.fill: parent
                 spacing: Style.space(16)
 
-                // ---------- Hero: Bluetooth icon · status ----------
-                Item {
-                    width: parent.width
-                    implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, powerSwitch.implicitHeight)
+                BluetoothHero {
+                    id: hero
 
-                    // Status only — the switch owns toggling, mouse and keyboard alike.
-                    Text {
-                        id: heroIcon
-
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.icon
-                        color: root.bar.foreground
-                        font.family: root.bar.fontFamily
-                        font.pixelSize: Style.font.display
-                        opacity: root.adapter && root.adapter.enabled ? 1 : 0.5
-                    }
-
-                    // Compact on/off switch on the trailing edge of the hero, and the
-                    // header's only cursor target.
-                    ToggleSwitch {
-                        id: powerSwitch
-
-                        visible: !!root.adapter
-                        checked: !!root.adapter && root.adapter.enabled
-                        hasCursor: root.headerHasCursor
-                        foreground: root.bar.foreground
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        onHovered: function(on) {
-                            if (on)
-                                root.setHeaderCursor();
-
-                        }
-                        onToggled: root.toggleBluetooth()
-
-                        PanelToolTip {
-                            visible: powerSwitch.containsMouse
-                            text: root.toggleHint
-                            fontFamily: root.bar.fontFamily
-                        }
-
-                    }
-
-                    Column {
-                        id: heroLabels
-
-                        anchors.left: heroIcon.right
-                        anchors.leftMargin: Style.space(16)
-                        anchors.right: parent.right
-                        anchors.rightMargin: powerSwitch.visible ? powerSwitch.width + Style.space(12) : 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Style.space(2)
-
-                        Text {
-                            text: "Bluetooth"
-                            color: root.bar.foreground
-                            font.family: root.bar.fontFamily
-                            font.pixelSize: Style.font.title
-                            font.bold: true
-                            elide: Text.ElideRight
-                            width: parent.width
-                        }
-
-                        Text {
-                            id: heroStatus
-
-                            text: root.heroStatusText.toUpperCase()
-                            color: Style.tertiaryText(root.bar.foreground)
-                            font.family: root.bar.fontFamily
-                            font.pixelSize: Style.font.caption
-                            font.bold: true
-                            font.letterSpacing: Style.sectionHeaderSpacing
-                            elide: Text.ElideRight
-                            width: parent.width
-                        }
-
-                    }
-
+                    panel: root
                 }
 
                 // Scrollable device list — capped so a noisy neighborhood doesn't
@@ -987,35 +995,9 @@ Panel {
                     foreground: root.bar.foreground
                 }
 
-                Column {
-                    id: connectedList
-
-                    visible: root.connectedDevices.length > 0
-                    width: parent.width
-                    spacing: Style.space(10)
-
-                    PanelSectionHeader {
-                        text: "CONNECTED"
-                        foreground: root.bar.foreground
-                        fontFamily: root.bar.fontFamily
-                    }
-
-                    Repeater {
-                        model: root.connectedRows
-
-                        DeviceRow {
-                            required property var modelData
-                            required property int index
-
-                            width: connectedList.width
-                            dev: modelData
-                            rowIndex: index
-                            sectionName: "connected"
-                            isDiscovered: false
-                        }
-
-                    }
-
+                ConnectedDeviceList {
+                    panel: root
+                    rowModel: connectedModel
                 }
 
                 PanelSeparator {
@@ -1042,59 +1024,27 @@ Panel {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
-                    model: root.scrollRows
-                    currentIndex: root.scrollRowIndex
-                    // Deferred by a turn. Called straight out of the signal the position
-                    // does not take — verified with the cursor six rows down and
-                    // contentY still 0 — because scrollRows is rebuilt every time
-                    // discovery reports, and swapping the model resets the view out from
-                    // under the call. Network's list is stable enough not to need this.
-                    onCurrentIndexChanged: {
-                        if (currentIndex >= 0) {
-                            Qt.callLater(keepCurrentVisible);
-                        }
+                    // A persistent keyed model (see syncRowModel): rows are inserted,
+                    // moved and updated in place, never swapped wholesale, so the
+                    // scroll position survives discovery churn. currentIndex is set
+                    // by syncListCurrent a turn after each sync, never bound, because
+                    // the view also shifts it itself as rows are inserted above.
+                    model: scrollModel
+                    currentIndex: -1
+
+                    move: rowMotion.move
+                    displaced: rowMotion.displaced
+
+                    RowMotion {
+                        id: rowMotion
                     }
 
                     ScrollBar.vertical: ScrollBar {
                         policy: ScrollBar.AsNeeded
                     }
 
-                    delegate: Item {
-                        required property var modelData
-                        required property int index
-                        readonly property string sectionTitle: root.scrollSectionTitle(index)
-
-                        width: ListView.view.width
-                        height: delegateColumn.implicitHeight
-
-                        Column {
-                            id: delegateColumn
-
-                            width: parent.width
-                            spacing: Style.space(10)
-
-                            PanelSeparator {
-                                visible: index > 0 && sectionTitle !== ""
-                                foreground: root.bar.foreground
-                            }
-
-                            PanelSectionHeader {
-                                visible: sectionTitle !== ""
-                                text: sectionTitle
-                                foreground: root.bar.foreground
-                                fontFamily: root.bar.fontFamily
-                            }
-
-                            DeviceRow {
-                                width: parent.width
-                                dev: modelData.dev
-                                rowIndex: modelData.indexInSection
-                                sectionName: modelData.section
-                                isDiscovered: modelData.section === "discovered"
-                            }
-
-                        }
-
+                    delegate: DeviceListDelegate {
+                        panel: root
                     }
 
                 }
@@ -1111,194 +1061,23 @@ Panel {
 
             }
 
-        }
+            // Guards the one destructive action in this panel. Sibling of the
+            // content column inside the key catcher, so z alone lifts it; the
+            // catcher's handlers above route keys into it while it is open.
+            ConfirmDialog {
+                id: forgetConfirm
 
-    }
-
-    // Two-line device row showing name + live status. Pending state is owned
-    // by the panel so it survives rows moving between sections.
-    component DeviceRow: ListItem {
-        id: row
-
-        required property var dev
-        required property int rowIndex
-        required property string sectionName
-        required property bool isDiscovered
-        readonly property bool isConnected: dev && dev.connected
-        readonly property int devState: dev && dev.state !== undefined ? dev.state : -1
-        readonly property string action: root.pendingAction(dev ? dev.address : "")
-        readonly property string actionTooltip: {
-            if (!dev)
-                return "";
-
-            if (isConnected)
-                return "Disconnect";
-
-            if (isDiscovered)
-                return "Pair";
-
-            return "Connect";
-        }
-        readonly property bool rowSelected: root.rowHasCursor(sectionName, rowIndex)
-        readonly property bool forgetAvailable: root.canForget(sectionName) && !isDiscovered
-        readonly property bool showForgetButton: root.showsForgetButton(sectionName, rowIndex) || (forgetAvailable && rowMouse.containsMouse)
-        readonly property string statusText: {
-            if (!dev)
-                return "";
-
-            if (action === "forgetting")
-                return "Forgetting…";
-
-            if (action === "disconnecting" || devState === 2)
-                return "Disconnecting…";
-
-            if (isConnected) {
-                if (dev.batteryAvailable)
-                    return Math.round(dev.battery * 100) + "%";
-
-                return sectionName === "connected" ? "" : "Connected";
-            }
-            if (action === "connecting" || devState === 3 || dev.pairing === true)
-                return "Connecting…";
-
-            if (isDiscovered)
-                return "";
-
-            return "";
-        }
-        readonly property color statusColor: {
-            if (isConnected)
-                return root.bar.foreground;
-
-            if (action !== "" || devState === 3 || dev.pairing === true)
-                return root.bar.foreground;
-
-            return Style.tertiaryText(root.bar.foreground);
-        }
-
-        hasCursor: rowSelected && !root.actionFocused
-        current: isConnected
-        foreground: root.bar.foreground
-        // The forget button comes and goes with hover/cursor, so pin the band
-        // to the same condition instead of letting it collapse on child count.
-        endIconVisible: showForgetButton
-        implicitHeight: Math.max(deviceIcon.implicitHeight, info.implicitHeight, forgetBtn.implicitHeight) + Style.spacing.rowPaddingX
-
-        MouseArea {
-            id: rowMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            cursorShape: row.dev ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onContainsMouseChanged: {
-                if (containsMouse) {
-                    root.cursorActive = true;
-                    root.focusSection = row.sectionName;
-                    root.selectedIndex = row.rowIndex;
-                    root.actionFocused = false;
-                }
-            }
-            onClicked: function(mouse) {
-                var dev = root.deviceFor(row);
-                if (!dev)
-                    return ;
-
-                if (mouse.button === Qt.RightButton) {
-                    if (row.isConnected)
-                        root.disconnectDevice(dev);
-                    else if (!row.isDiscovered)
-                        root.forgetDevice(dev);
-                    return ;
-                }
-                if (row.isConnected)
-                    root.disconnectDevice(dev);
-                else
-                    root.connectDevice(dev);
-            }
-        }
-
-        PanelToolTip {
-            visible: row.actionTooltip !== "" && rowMouse.containsMouse && !root.actionFocused
-            text: row.actionTooltip
-            fontFamily: root.bar.fontFamily
-        }
-
-        icon: Text {
-            id: deviceIcon
-
-            anchors.centerIn: parent
-            text: row.isConnected ? "󰂱" : "󰂯"
-            color: row.statusColor
-            font.family: root.bar.fontFamily
-            font.pixelSize: Style.font.heading
-        }
-
-        content: Column {
-            id: info
-
-            width: parent.width
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(1)
-
-            Text {
-                text: root.deviceLabel(row.dev) || "Device"
-                color: root.bar.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.body
-                elide: Text.ElideRight
-                width: parent.width
-            }
-
-            Text {
-                visible: row.statusText !== ""
-                text: row.statusText
-                color: row.statusColor
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.caption
-                elide: Text.ElideRight
-                width: parent.width
-            }
-
-        }
-
-        endIcon: Item {
-            id: forgetSlot
-
-            width: Math.max(Style.space(22), forgetBtn.implicitWidth)
-            implicitHeight: forgetBtn.implicitHeight
-
-            PanelActionButton {
-                id: forgetBtn
-
-                anchors.centerIn: parent
-                visible: row.showForgetButton
-                iconText: "󰅙"
-                tooltipText: "Forget device"
-                // Destructive action: hoverColor is PanelActionButton's semantic override.
-                hoverColor: root.bar.urgent
-                foreground: root.bar.foreground
+                anchors.fill: parent
+                z: 10
+                opened: root.forgetConfirmOpen
+                message: "Forget " + (root.forgetLabel || "this device") + "?"
+                confirmText: "Forget"
+                background: Color.panels.background
+                foreground: Color.panels.text
+                scrim: Util.alpha(Color.panels.background, 0.7)
                 fontFamily: root.bar.fontFamily
-                hasCursor: row.rowSelected && root.actionFocused
-                onHovered: function(isHovered) {
-                    if (!isHovered) {
-                        if (rowMouse.containsMouse)
-                            root.actionFocused = false;
-
-                        return ;
-                    }
-                    root.cursorActive = true;
-                    root.focusSection = row.sectionName;
-                    root.selectedIndex = row.rowIndex;
-                    root.actionFocused = true;
-                }
-                onClicked: {
-                    var dev = root.deviceFor(row);
-                    if (!dev)
-                        return ;
-
-                    root.forgetDevice(dev);
-                }
+                onCanceled: root.cancelForgetDevice()
+                onConfirmed: root.confirmForgetDevice()
             }
 
         }

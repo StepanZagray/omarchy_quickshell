@@ -174,7 +174,10 @@ void main() {
     float morphPhase = clamp(uMorphProgress, 0.0, 1.0);
     float quality = clamp(uQuality, 0.0, 1.0);
     if (uMorphEnabled > 0.5) {
-        float localPhase = addition >= removal ? morphPhase : 1.0 - morphPhase;
+        // The ladder rides the beat's clock (OutCubic inverted from the
+        // edge's share of the way), as ContentGlitch's resize ladder does.
+        float morphClock = 1.0 - pow(1.0 - morphPhase, 1.0 / 3.0);
+        float localPhase = addition >= removal ? morphClock : 1.0 - morphClock;
         quality = pow(localPhase, 3.0);
     }
     float degrade = 1.0 - quality;

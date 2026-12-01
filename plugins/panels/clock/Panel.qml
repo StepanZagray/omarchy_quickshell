@@ -89,11 +89,11 @@ Panel {
         frameAttachLeft: false
         frameAttachRight: false
         focusTarget: keyCatcher
-        padding: 0
         paddingTop: 8
-        paddingRight: -8
+        // Tuned against the frame join; see Ui/KeyboardPanel.
+        paddingRight: panel.frameAttached ? -8 : panel.padding
         paddingBottom: 10
-        paddingLeft: -8
+        paddingLeft: panel.frameAttached ? -8 : panel.padding
         contentWidth: panel.fittedContentWidth(300)
         contentHeight: panel.fittedContentHeight(calendarBody.implicitHeight)
 

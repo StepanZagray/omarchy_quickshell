@@ -1,5 +1,4 @@
 import QtQuick
-import "."
 
 // Permanent squircle mask for a panel surface. Transition shaders also clip,
 // but they detach once phase reaches 1 — this keeps the silhouette stable.

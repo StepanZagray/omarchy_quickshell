@@ -74,6 +74,8 @@ ShaderEffect {
     // Frozen closing snapshots draw only the disappearing delta; live content
     // leaves this false so retained pixels pass through untouched.
     property bool morphDiscardStable: false
+    // Scales the morph's own 32 → 1 px resolution ladder.
+    property real morphPixelScale: 1
     property vector2d uSize: Qt.vector2d(width, height)
     property real uProgress: fx.progress
     property real uQuality: fx.quality
@@ -113,6 +115,7 @@ ShaderEffect {
     property real uMorphInset: fx.morphInset
     property real uMorphOutset: fx.morphOutset
     property real uMorphDiscardStable: fx.morphDiscardStable ? 1 : 0
+    property real uMorphPixelScale: fx.morphPixelScale
 
     fragmentShader: Qt.resolvedUrl("shaders/contentGlitch.frag.qsb")
 }

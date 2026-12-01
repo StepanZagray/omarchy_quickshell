@@ -115,8 +115,6 @@ Panel {
     "Guzzling volts",
     "Munching reserves"
   ]
-  property int phraseIndex: 0
-
   // Whichever list is "active" given the current power state.
   readonly property var activePhrases: {
     if (fullyCharged) return []
@@ -128,7 +126,7 @@ Panel {
 
   readonly property string heroStatusText: {
     if (fullyCharged) return "Fully charged"
-    if (rotatingPhrases) return activePhrases[phraseIndex % activePhrases.length]
+    if (rotatingPhrases) return heroPhrases.current
     return modeLabel()
   }
 
@@ -233,44 +231,13 @@ Panel {
   // Rotate the status phrase while the panel is open and we're in a
   // rotating state (charging or on battery). The text swap is wrapped in a
   // fade so the changeover reads as one organism rather than a hard cut.
-  Timer {
-    id: phraseTimer
-    interval: 2800
-    running: root.opened && root.rotatingPhrases
-    repeat: true
-    triggeredOnStart: false
-    onTriggered: phraseSwap.restart()
-  }
+  PhraseSwap {
+    id: heroPhrases
 
-  SequentialAnimation {
-    id: phraseSwap
-    PropertyAnimation {
-      target: heroStatus; property: "opacity"
-      to: 0.0; duration: 180; easing.type: Easing.OutQuad
-    }
-    ScriptAction {
-      script: {
-        var n = root.activePhrases.length
-        if (n > 0) root.phraseIndex = (root.phraseIndex + 1) % n
-      }
-    }
-    PropertyAnimation {
-      target: heroStatus; property: "opacity"
-      to: 1.0; duration: 260; easing.type: Easing.InQuad
-    }
-  }
-
-  // If we leave a rotating state mid-swap, halt the animation and snap back
-  // to full opacity so "FULLY CHARGED" is legible immediately rather than
-  // appearing dimmed.
-  Connections {
-    target: root
-    function onRotatingPhrasesChanged() {
-      if (!root.rotatingPhrases) {
-        phraseSwap.stop()
-        heroStatus.opacity = 1.0
-      }
-    }
+    target: heroStatus
+    active: root.rotatingPhrases
+    running: root.opened
+    phrases: root.activePhrases
   }
 
   BarIconButton {
@@ -332,7 +299,7 @@ Panel {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
 
-            Behavior on color { ColorAnimation { duration: 200 } }
+            Behavior on color { ColorAnimation { duration: Math.round(Style.animationDuration * 0.67) } }
           }
 
           Column {
@@ -377,7 +344,7 @@ Panel {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
 
-            Behavior on color { ColorAnimation { duration: 200 } }
+            Behavior on color { ColorAnimation { duration: Math.round(Style.animationDuration * 0.67) } }
           }
         }
 
@@ -402,16 +369,18 @@ Panel {
             color: root.batteryFillColor
             width: Math.max(barTrack.height, barTrack.width * root.batteryFraction)
 
-            Behavior on width { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: 220 } }
+            Behavior on width { NumberAnimation { duration: Math.round(Style.animationDuration * 1.07); easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: Math.round(Style.animationDuration * 0.73) } }
 
             // Subtle pulse while charging — visible signal that energy is flowing in.
+            // Ambient breath, intentionally slow (3.17 beats per leg); off
+            // under reduced motion (a zero-length infinite loop).
             SequentialAnimation on opacity {
-              running: root.charging && !root.fullyCharged && root.opened
+              running: root.charging && !root.fullyCharged && root.opened && Style.animationDuration > 0
               loops: Animation.Infinite
               alwaysRunToEnd: true
-              NumberAnimation { from: 1.0; to: 0.55; duration: 950; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0.55; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
+              NumberAnimation { from: 1.0; to: 0.55; duration: Math.round(Style.animationDuration * 3.17); easing.type: Easing.InOutSine }
+              NumberAnimation { from: 0.55; to: 1.0; duration: Math.round(Style.animationDuration * 3.17); easing.type: Easing.InOutSine }
             }
           }
         }

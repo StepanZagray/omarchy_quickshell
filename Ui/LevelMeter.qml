@@ -1,7 +1,7 @@
 // One meter for the whole shell. A meter is a *readout* — a level, a
 // percentage, a peak — and is deliberately not a slider: it has no knob, no
 // hit target, and no interaction. Ui/PanelSlider stays the interactive
-// control; callers that need both put a LevelMeter in the slider's `footer`.
+// control; callers that need both pass a LevelMeter as the Ui/SliderRow `content`.
 //
 // Every meter is lit the same way: a recessed unlit groove at rest, a run
 // that ramps accent1 -> accent2 -> urgent across the track, and a brighter
@@ -268,7 +268,7 @@ Item {
             // The run is a capsule: fully rounded at BOTH ends, on a plain
             // radius rather than the shell's fourth-power squircle. A meter
             // track is a tube, not a panel corner — the squircle family does
-            // not apply here, so don't "fix" this to SquircleRect.
+            // not apply here, so don't "fix" this to SquircleSurface.
             //
             // Because the run is drawn at its own width instead of being
             // clipped out of a full-width bar, the gradient stops are remapped

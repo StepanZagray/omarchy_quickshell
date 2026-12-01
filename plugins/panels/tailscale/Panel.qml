@@ -22,20 +22,6 @@ Panel {
   property bool copyMenuOpen: false
   property bool mullvadPickerOpen: false
   property string mullvadQuery: ""
-  property int phraseIndex: 0
-  readonly property var activePhrases: [
-    "Encrypting connections",
-    "Sending secrets",
-    "Guarding wires",
-    "Braiding packets",
-    "Polishing tunnels",
-    "Hiding routes",
-    "Sealing ports",
-    "Sorting tailnets",
-    "Shuffling keys",
-    "Watching machines"
-  ]
-  readonly property string heroPhraseText: activePhrases[phraseIndex % activePhrases.length]
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
@@ -496,7 +482,7 @@ Panel {
               id: hero
               width: parent.width
               title: tailscale.installed ? (tailscale.selfName || "Tailscale") : "Tailscale"
-              meta: tailscale.active ? root.heroPhraseText : "Tailscale is disconnected"
+              meta: tailscale.active ? heroPhrases.current : "Tailscale is disconnected"
               foreground: root.foreground
               fontFamily: root.fontFamily
               iconOpacity: tailscale.active ? 1.0 : 0.5
@@ -778,27 +764,25 @@ Panel {
     }
   }
 
-  Timer {
-    id: phraseTimer
-    interval: 2800
-    running: root.opened && tailscale.active
-    repeat: true
-    onTriggered: phraseSwap.restart()
-  }
+  PhraseSwap {
+    id: heroPhrases
 
-  SequentialAnimation {
-    id: phraseSwap
-    PropertyAnimation {
-      target: hero; property: "metaOpacity"
-      to: 0.0; duration: 180; easing.type: Easing.OutQuad
-    }
-    ScriptAction {
-      script: root.phraseIndex = (root.phraseIndex + 1) % root.activePhrases.length
-    }
-    PropertyAnimation {
-      target: hero; property: "metaOpacity"
-      to: 1.0; duration: 260; easing.type: Easing.InQuad
-    }
+    target: hero
+    targetProperty: "metaOpacity"
+    active: tailscale.active
+    running: root.opened
+    phrases: [
+      "Encrypting connections",
+      "Sending secrets",
+      "Guarding wires",
+      "Braiding packets",
+      "Polishing tunnels",
+      "Hiding routes",
+      "Sealing ports",
+      "Sorting tailnets",
+      "Shuffling keys",
+      "Watching machines"
+    ]
   }
 
   component AuthRow: ListItem {
@@ -876,10 +860,12 @@ Panel {
       font.pixelSize: Style.font.body
       opacity: accountRow.switchingAccount ? 0.45 : 1.0
 
+      // Ambient busy pulse, intentionally slower than ordinary motion
+      // (1.4 beats per leg). Reduced motion leaves the static 0.45 dim.
       SequentialAnimation on opacity {
-        running: accountRow.switchingAccount
-        NumberAnimation { to: 1.0; duration: 420; easing.type: Easing.InOutQuad }
-        NumberAnimation { to: 0.45; duration: 420; easing.type: Easing.InOutQuad }
+        running: accountRow.switchingAccount && Style.animationDuration > 0
+        NumberAnimation { to: 1.0; duration: Math.round(Style.animationDuration * 1.4); easing.type: Easing.InOutQuad }
+        NumberAnimation { to: 0.45; duration: Math.round(Style.animationDuration * 1.4); easing.type: Easing.InOutQuad }
         loops: Animation.Infinite
       }
     }
@@ -1166,11 +1152,13 @@ Panel {
       font.family: root.fontFamily
       font.pixelSize: Style.font.body
 
+      // Busy spinner: one turn per three beats, intentionally slow. Not run
+      // under reduced motion (a zero-length infinite loop).
       NumberAnimation on rotation {
-        running: exitNodeRow.settingExitNode
+        running: exitNodeRow.settingExitNode && Style.animationDuration > 0
         from: 0
         to: 360
-        duration: 900
+        duration: Math.round(Style.animationDuration * 3)
         loops: Animation.Infinite
       }
 

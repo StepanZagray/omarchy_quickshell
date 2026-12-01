@@ -42,8 +42,11 @@ ShellRoot {
     readonly property color accent1: Color.accent1
     readonly property color accent2: Color.accent2
     readonly property color accent: accent2
+    // The frame rail and its pockets. 0.70 is the blur look; a look can
+    // retune it with `[frame] background-alpha` (looks/glass.toml does).
     readonly property color bg: Qt.rgba(Color.background.r, Color.background.g,
-                                        Color.background.b, 0.70)
+                                        Color.background.b,
+                                        Color.pickAlpha("frame.background-alpha", 0.70))
     readonly property color sep: Qt.rgba(Color.foreground.r, Color.foreground.g,
                                          Color.foreground.b, 0.18)
     readonly property int frameCornerRadius: shell.frameCornerRadius

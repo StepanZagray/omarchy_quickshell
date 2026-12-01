@@ -10,8 +10,7 @@ import qs.Ui
 // `variant` selects how the three elements are composed. The candidates are
 // geometry deltas over one tree rather than four subtrees, so what differs
 // between them is the design and nothing else; they stay here as the
-// regression surface for the next change (see tools/design-lab/pages/LockPage
-// and AGENTS.md "Design lab").
+// regression surface for the next change.
 Item {
   id: root
 
@@ -25,9 +24,9 @@ Item {
   property bool loadBackground: true
   property string passwordText: ""
 
-  // "stack" | "plate" | "ledger" | "hud" — see tools/design-lab/pages/LockPage.qml.
+  // "stack" | "plate" | "ledger" | "hud".
   property string variant: "stack"
-  // Overridable so the design lab can pose a fixed time for a still capture.
+  // Overridable so a test fixture can pose a fixed time for a still capture.
   property date now: shellClock.date
   property string timeFormat: "HH:mm"
   property string dateFormat: "dddd d MMMM"

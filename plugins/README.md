@@ -11,43 +11,56 @@ at startup; other panels, overlays, and menus are loaded on demand.
 User-installed plugins live alongside these conceptually but on disk under
 `~/.config/omarchy/plugins/<plugin-id>/` rather than in this directory.
 
-| Plugin        | id                        | kinds                   | entry point                           |
-|---------------|---------------------------|-------------------------|---------------------------------------|
-| Bar           | `omarchy.bar`             | `bar`                   | `bar/Bar.qml`                         |
-| Image picker  | `omarchy.image-picker`    | `overlay`               | `image-picker/ImagePicker.qml`        |
-| Emojis        | `omarchy.emojis`          | `overlay`               | `emojis/Emojis.qml`                   |
-| Clipboard mgr | `omarchy.clipboard`       | `overlay`               | `clipboard/Clipboard.qml`             |
-| Reminders     | `omarchy.reminders`       | `overlay`               | `reminders/ReminderFlow.qml`          |
-| Omarchy menu  | `omarchy.menu`            | `menu`, `bar-widget`    | `menu/Menu.qml`, `menu/BarWidget.qml` |
-| Notifications | `omarchy.notifications`   | `service`               | `notifications/Service.qml`           |
-| Audio         | `omarchy.audio`           | `bar-widget`            | `panels/audio/Panel.qml`              |
-| Bluetooth     | `omarchy.bluetooth`       | `bar-widget`            | `panels/bluetooth/Panel.qml`          |
-| Clock         | `omarchy.clock`           | `bar-widget`            | `panels/clock/BarWidget.qml`          |
-| Monitor       | `omarchy.monitor`         | `bar-widget`            | `panels/monitor/Panel.qml`            |
-| Network       | `omarchy.network`         | `bar-widget`            | `panels/network/Panel.qml`            |
-| Power         | `omarchy.power`           | `bar-widget`            | `panels/power/Panel.qml`              |
-| Tailscale     | `omarchy.tailscale`       | `bar-widget`            | `panels/tailscale/Panel.qml`          |
-| Agents   | `omarchy.agents`     | `bar-widget`            | `agents/Panel.qml`               |
-| Weather       | `omarchy.weather`         | `bar-widget`            | `panels/weather/BarWidget.qml`        |
-| Media         | `omarchy.media`           | `service`, `bar-widget` | `services/media/Service.qml`, `services/media/BarWidget.qml` |
-| Battery       | `omarchy.battery`         | `service`               | `services/battery/Service.qml`        |
-| Idle          | `omarchy.idle`            | `service`               | `services/idle/Service.qml`           |
-| Night light   | `omarchy.nightlight`      | `service`               | `services/nightlight/Service.qml`     |
-| Lock screen   | `omarchy.lock`            | `service`               | `lock/Service.qml`                    |
-| OSD           | `omarchy.osd`             | `panel`                 | `osd/Osd.qml`                         |
-| Polkit agent  | `omarchy.polkit`          | `service`               | `polkit/PolkitAgent.qml`              |
+| Plugin          | id                       | kinds                   | entry point                                                  |
+|-----------------|--------------------------|-------------------------|--------------------------------------------------------------|
+| Bar             | `omarchy.bar`            | `bar`                   | `bar/Bar.qml`                                                |
+| Background      | `omarchy.background`     | `service`               | `background/Background.qml`                                  |
+| Image picker    | `omarchy.image-picker`   | `overlay`               | `image-picker/ImagePicker.qml`                               |
+| Emojis          | `omarchy.emojis`         | `overlay`               | `emojis/Emojis.qml`                                          |
+| Clipboard mgr   | `omarchy.clipboard`      | `overlay`               | `clipboard/Clipboard.qml`                                    |
+| Reminders       | `omarchy.reminders`      | `overlay`               | `reminders/ReminderFlow.qml`                                 |
+| Omarchy menu    | `omarchy.menu`           | `menu`, `bar-widget`    | `menu/Menu.qml`, `menu/BarWidget.qml`                        |
+| System menu     | `omarchy.system-menu`    | `panel`                 | `system-menu/SystemMenu.qml` (fork-only)                     |
+| Notifications   | `omarchy.notifications`  | `service`               | `notifications/Service.qml`                                  |
+| Audio           | `omarchy.audio`          | `bar-widget`            | `panels/audio/Panel.qml`                                     |
+| Bluetooth       | `omarchy.bluetooth`      | `bar-widget`            | `panels/bluetooth/Panel.qml`                                 |
+| Clock           | `omarchy.clock`          | `bar-widget`            | `panels/clock/BarWidget.qml`                                 |
+| Dropbox         | `omarchy.dropbox`        | `bar-widget`            | `panels/dropbox/Panel.qml`                                   |
+| Monitor         | `omarchy.monitor`        | `bar-widget`            | `panels/monitor/Panel.qml`                                   |
+| Network         | `omarchy.network`        | `bar-widget`            | `panels/network/Panel.qml`                                   |
+| Power           | `omarchy.power`          | `bar-widget`            | `panels/power/Panel.qml`                                     |
+| Tailscale       | `omarchy.tailscale`      | `bar-widget`            | `panels/tailscale/Panel.qml`                                 |
+| Weather         | `omarchy.weather`        | `bar-widget`            | `panels/weather/BarWidget.qml`                               |
+| Agents          | `omarchy.agents`         | `bar-widget`            | `agents/Panel.qml`                                           |
+| Speed test      | `omarchy.speedtest`      | `panel`                 | `panels/speedtest/Panel.qml`                                 |
+| Disk speed test | `omarchy.disk-speedtest` | `panel`                 | `panels/disk-speedtest/Panel.qml`                            |
+| Wi-Fi QR        | `omarchy.wifiqr`         | `panel`                 | `panels/wifiqr/Panel.qml`                                    |
+| Dev gallery     | `omarchy.dev-gallery`    | `panel`                 | `dev-gallery/GalleryPanel.qml`                               |
+| Media           | `omarchy.media`          | `service`, `bar-widget` | `services/media/Service.qml`, `services/media/BarWidget.qml` |
+| Battery         | `omarchy.battery`        | `service`               | `services/battery/Service.qml`                               |
+| Idle            | `omarchy.idle`           | `service`               | `services/idle/Service.qml`                                  |
+| Night light     | `omarchy.nightlight`     | `service`               | `services/nightlight/Service.qml`                            |
+| Lock screen     | `omarchy.lock`           | `service`               | `lock/Service.qml`                                           |
+| OSD             | `omarchy.osd`            | `panel`                 | `osd/Osd.qml`                                                |
+| Polkit agent    | `omarchy.polkit`         | `service`               | `polkit/PolkitAgent.qml`                                     |
 
 First-party bar-only widgets also carry manifests next to their QML files,
-e.g. `bar/widgets/Workspaces.manifest.json`. Rich popup widgets live in their
-own plugin directories, each with its own `manifest.json`.
+`bar/widgets/<Name>.manifest.json`: `omarchy.workspaces`, `omarchy.active-window`,
+`omarchy.indicators`, `omarchy.keyboard-layout`, `omarchy.microphone`,
+`omarchy.spacer`, `omarchy.system-update`, `omarchy.tray`. Rich popup widgets
+live in their own plugin directories, each with its own `manifest.json`.
+Entry-file conventions, `Model.js` tests, and the plugins that read helper
+scripts from the packaged `$OMARCHY_PATH/shell/` instead of this repo are in
+[ARCHITECTURE.md](../ARCHITECTURE.md#plugin-anatomy).
 
 ## Bar
 
 The built-in status bar and default full-bar option. Layout lives in the
 top-level `bar:` subtree of `~/.config/omarchy/shell.json` (with the shell
-providing [`config/omarchy/shell.json`](../../config/omarchy/shell.json) when
-the user has no file). See [`bar/README.md`](bar/README.md) for the widget catalogue
-and customization schema.
+falling back to the packaged `$OMARCHY_PATH/config/omarchy/shell.json`, normally
+`/usr/share/omarchy/config/omarchy/shell.json`, when the user has no file).
+See [`bar/README.md`](bar/README.md) for the widget catalogue and
+customization schema.
 
 ## Image picker
 

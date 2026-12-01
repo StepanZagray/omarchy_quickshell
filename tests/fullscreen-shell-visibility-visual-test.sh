@@ -2,9 +2,9 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
-out_dir="${1:-$root_dir/tools/design-lab/out/fullscreen-visibility}"
+out_dir="${1:-$(mktemp -d /tmp/fullscreen-visibility.XXXXXX)}"
 mkdir -p "$out_dir"
-renderer="$root_dir/tools/design-lab/render-headless.sh"
+renderer="$root_dir/tools/headless/render.sh"
 fixture="$root_dir/tests/fullscreen-shell-visibility/shell.qml"
 
 "$renderer" -f "$fixture" -m -W 1600 -H 1000 -s 7 -o "$out_dir/restored.png"

@@ -88,9 +88,22 @@ Item {
         availabilityProbe.running = true;
     }
 
+    // The cursor returns to the first action once the close beat has fully
+    // played out (see panel.onVisibleChanged), not on open: reopening mid-close
+    // keeps the buttons on screen, so resetting here faded the old cursor
+    // button's outline out while the first one lit — two outlined buttons.
+    function resetCursor() {
+        selectedIndex = Model.ensureEnabledIndex(actions, 0, 1);
+    }
+
     function open(payloadJson) {
         anchorItem = resolveAnchor();
-        selectedIndex = Model.ensureEnabledIndex(actions, 0, 1);
+        // Fully closed (or never shown): nothing is painted yet, so reset now
+        // too in case the panel was never mapped since the last open.
+        if (!panel.visible)
+            resetCursor();
+        else
+            selectedIndex = Model.ensureEnabledIndex(actions, selectedIndex, 1);
         refreshAvailability();
         controller.show();
     }
@@ -167,13 +180,18 @@ Item {
         alignToFrameRight: false
         frameAttachLeft: true
         frameAttachRight: false
-        padding: 0
         paddingTop: Style.space(8)
-        paddingRight: 0
+        // Tuned against the frame join; see Ui/KeyboardPanel.
+        paddingRight: panel.frameAttached ? 0 : panel.padding
         paddingBottom: Style.space(16)
-        paddingLeft: -Style.space(4)
+        paddingLeft: panel.frameAttached ? -Style.space(4) : panel.padding
         contentWidth: panel.fittedContentWidth(Style.space(240))
         contentHeight: panel.fittedContentHeight(actionColumn.implicitHeight)
+        onVisibleChanged: {
+            if (!visible)
+                root.resetCursor();
+
+        }
 
         PanelKeyCatcher {
             id: keyCatcher

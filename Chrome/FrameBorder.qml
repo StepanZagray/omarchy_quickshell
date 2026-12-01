@@ -8,11 +8,7 @@
 // in a single even-odd fill (no overlay), so the old rectangular hole edge
 // cannot seam through an attached panel.
 
-import "../fx"
-import "../fx/PanelTiming.js" as PanelTiming
-import "../fx/PanelResolution.js" as PanelResolution
-import "../fx/PanelMorph.js" as PanelMorph
-import "../fx/Squircle.js" as Squircle
+import qs.fx
 import QtQuick
 import QtQuick.Shapes
 import qs.Commons
@@ -62,9 +58,9 @@ Item {
     readonly property real holeCornerRadius: root.frameCornerRadius
     readonly property real pocketCornerRadius: root.frameCornerRadius
     readonly property int cornerSteps: 48
-    readonly property bool widgetRequested: root.chromeState.frameWidgetVisible && root.chromeState.frameWidgetWidth > 0 && root.chromeState.frameWidgetHeight > 0
-    readonly property bool widgetScreenMatches: !root.chromeState.frameWidgetScreen || !fb.shellScreenName || root.chromeState.frameWidgetScreen === fb.shellScreenName
-    readonly property bool widgetOnScreen: widgetRequested && widgetScreenMatches
+    // Revision of each owner's entry this frame has already applied, so a
+    // reconcile only re-targets owners that actually republished.
+    property var appliedRevisions: ({})
     readonly property real holeX: cutLeft
     readonly property real holeY: cutTop
     readonly property real holeW: Math.max(0, pw - cutLeft - cutRight)
@@ -349,15 +345,15 @@ Item {
         ctx.fill();
     }
 
-    // Snapshot the published CardWindow geometry into slot-local coords.
-    function captureRootGeometry() {
-        const attachLeft = root.chromeState.frameWidgetAttachLeft;
-        const attachRight = root.chromeState.frameWidgetAttachRight;
-        const attachBottom = root.chromeState.frameWidgetAttachBottom;
-        const fullLeft = attachLeft ? fb.holeX : Math.max(fb.holeX + fb.holeR, Math.min(fb.holeRight - fb.holeR, root.chromeState.frameWidgetX));
-        const fullRight = attachRight ? fb.holeRight : Math.max(fullLeft, Math.min(fb.holeRight - fb.holeR, root.chromeState.frameWidgetX + root.chromeState.frameWidgetWidth));
-        const fullTop = attachBottom ? Math.max(fb.holeY + fb.holeR, Math.min(fb.holeBottom - fb.holeR, root.chromeState.frameWidgetY)) : fb.holeY;
-        const fullBottom = attachBottom ? fb.holeBottom : Math.max(fb.holeY, Math.min(fb.holeBottom - fb.holeR, root.chromeState.frameWidgetY + root.chromeState.frameWidgetHeight));
+    // Snapshot one owner's published CardWindow geometry into slot-local coords.
+    function captureEntryGeometry(e) {
+        const attachLeft = e.attachLeft;
+        const attachRight = e.attachRight;
+        const attachBottom = e.attachBottom;
+        const fullLeft = attachLeft ? fb.holeX : Math.max(fb.holeX + fb.holeR, Math.min(fb.holeRight - fb.holeR, e.x));
+        const fullRight = attachRight ? fb.holeRight : Math.max(fullLeft, Math.min(fb.holeRight - fb.holeR, e.x + e.width));
+        const fullTop = attachBottom ? Math.max(fb.holeY + fb.holeR, Math.min(fb.holeBottom - fb.holeR, e.y)) : fb.holeY;
+        const fullBottom = attachBottom ? fb.holeBottom : Math.max(fb.holeY, Math.min(fb.holeBottom - fb.holeR, e.y + e.height));
         return {
             "fullLeft": fullLeft,
             "fullRight": fullRight,
@@ -366,8 +362,19 @@ Item {
             "attachRight": attachRight,
             "attachLeft": attachLeft,
             "attachBottom": attachBottom,
-            "screenName": root.chromeState.frameWidgetScreen
+            "screenName": e.screen
         };
+    }
+
+    // An owner holds a live request on this frame: a visible, non-empty entry
+    // for this screen (or for no particular screen).
+    function entryOnScreen(e) {
+        return !!e && e.visible && e.width > 0 && e.height > 0
+            && (!e.screen || !fb.shellScreenName || e.screen === fb.shellScreenName);
+    }
+
+    function ownerPublished(owner) {
+        return owner !== "" && fb.entryOnScreen(root.chromeState.entry(owner));
     }
 
     function slotForOwner(owner) {
@@ -380,8 +387,13 @@ Item {
         return null;
     }
 
+    // A slot is free once nobody holds it: empty, already ours, or fully shut
+    // with an owner that no longer publishes. A slot whose owner is still
+    // published is never free, even at reveal 0 — it may have been opened on
+    // this very tick and is about to construct.
     function canReuseSlot(slot, owner) {
-        return slot.owner === "" || slot.owner === owner || slot.reveal <= 0.001;
+        return slot.owner === "" || slot.owner === owner
+            || (slot.reveal <= 0.001 && !fb.ownerPublished(slot.owner));
     }
 
     function geometryRect(geo) {
@@ -430,62 +442,90 @@ Item {
         if (fb.canReuseSlot(pocketB, owner))
             return pocketB;
 
-        // Both slots still belong to unrelated display spaces. Snap the quieter
-        // close shut and reuse it; shared-space handoffs were handled above.
-        const victim = pocketA.reveal <= pocketB.reveal ? pocketA : pocketB;
+        // Both slots still belong to unrelated display spaces. Prefer one whose
+        // owner has already let go, then the quieter one; snap it shut and
+        // reuse it. Shared-space handoffs were handled above.
+        const aHeld = fb.ownerPublished(pocketA.owner);
+        const bHeld = fb.ownerPublished(pocketB.owner);
+        let victim;
+        if (aHeld !== bHeld)
+            victim = aHeld ? pocketB : pocketA;
+        else
+            victim = pocketA.reveal <= pocketB.reveal ? pocketA : pocketB;
         victim.setRevealInstant(0);
         victim.owner = "";
         victim.screenName = "";
         return victim;
     }
 
-    function closeOtherSlots(keepOwner) {
-        if (pocketA.owner !== keepOwner && pocketA.reveal > 0.001)
-            pocketA.closeAnim();
-
-        if (pocketB.owner !== keepOwner && pocketB.reveal > 0.001)
-            pocketB.closeAnim();
-
+    function applyEntry(e) {
+        const owner = e.owner;
+        const geo = fb.captureEntryGeometry(e);
+        const slot = fb.acquireSlot(owner, geo);
+        const fresh = slot.owner !== owner || slot.reveal <= 0.001;
+        const sharedHandoff = slot.owner !== "" && slot.owner !== owner
+            && slot.reveal > 0.001 && fb.slotSharesSpace(slot, geo);
+        if (sharedHandoff) {
+            slot.adoptAndMorph(owner, geo);
+        } else if (fresh) {
+            slot.owner = owner;
+            slot.snapGeometry(geo);
+            slot.openFresh();
+        } else if (e.live || (slot.reveal < 0.999 && !slot.closing)) {
+            // Live publishers drive the pocket frame by frame; and a
+            // pocket still constructing snaps with its card, so the open
+            // reveal hides the jump instead of a morph discarding it.
+            // A live resize of a settled pocket drops border and shadow
+            // like a morph does, and they redraw once the shape settles.
+            if (e.live && slot.reveal >= 0.999 && !slot.borderOpeningAfterMorph)
+                slot.morphBorderOut();
+            slot.snapGeometry(geo);
+            slot.ensureOpen();
+        } else {
+            slot.morphGeometry(geo);
+            slot.ensureOpen();
+        }
     }
 
-    // CardWindow publishes one atomic geometry revision. Same-space owners
-    // transfer the live pocket; unrelated positions keep independent slots.
+    // ChromeState holds one entry per owner. Reconcile them against the two
+    // slots: owners that republished since the last sync (in publish order)
+    // are applied — same-space owners transfer the live pocket, unrelated
+    // positions keep independent slots — and any slot whose owner no longer
+    // publishes here closes. An owner whose slot was adopted by a same-space
+    // successor holds no slot, so its later clear cannot close the pocket.
     function syncWidgetReveal() {
-        if (root.chromeState.frameWidgetPublishing)
+        const state = root.chromeState;
+        if (state.frameWidgetPublishing)
             return;
 
-        if (fb.widgetOnScreen) {
-            const owner = root.chromeState.frameWidgetOwner;
-            const geo = fb.captureRootGeometry();
-            const slot = fb.acquireSlot(owner, geo);
-            const fresh = slot.owner !== owner || slot.reveal <= 0.001;
-            const sharedHandoff = slot.owner !== "" && slot.owner !== owner
-                && slot.reveal > 0.001 && fb.slotSharesSpace(slot, geo);
-            if (sharedHandoff) {
-                slot.adoptAndMorph(owner, geo);
-            } else if (fresh) {
-                slot.owner = owner;
-                slot.snapGeometry(geo);
-                slot.openFresh();
-            } else {
-                slot.morphGeometry(geo);
-                slot.ensureOpen();
-            }
-            fb.closeOtherSlots(owner);
-        } else {
-            if (pocketA.reveal > 0.001)
-                pocketA.closeAnim();
-
-            if (pocketB.reveal > 0.001)
-                pocketB.closeAnim();
-
+        const entries = state.frameWidgetEntries || {};
+        const applied = fb.appliedRevisions;
+        const changed = [];
+        for (const owner in entries) {
+            const e = entries[owner];
+            if (applied[owner] !== e.revision)
+                changed.push(e);
+        }
+        for (const owner in applied) {
+            if (entries[owner] === undefined)
+                delete applied[owner];
+        }
+        changed.sort(function(a, b) {
+            return a.revision - b.revision;
+        });
+        for (let i = 0; i < changed.length; i++) {
+            const e = changed[i];
+            applied[e.owner] = e.revision;
+            if (fb.entryOnScreen(e))
+                fb.applyEntry(e);
+        }
+        const slots = [pocketA, pocketB];
+        for (let s = 0; s < slots.length; s++) {
+            const slot = slots[s];
+            if (slot.reveal > 0.001 && !fb.ownerPublished(slot.owner))
+                slot.closeAnim();
         }
         fb.requestPaints();
-        // frameWidgetVisible can land before geometry on the same publish;
-        // retry next frame so the first open after reload still morphs.
-        if (root.chromeState.frameWidgetVisible && (root.chromeState.frameWidgetWidth <= 0 || root.chromeState.frameWidgetHeight <= 0))
-            Qt.callLater(fb.syncWidgetReveal);
-
     }
 
     anchors.fill: parent
@@ -550,10 +590,10 @@ Item {
             property vector4d uMorphToB: pocketB.morphToVector
             property vector4d uMorphEffectA: pocketA.morphEffectVector
             property vector4d uMorphEffectB: pocketB.morphEffectVector
-            property real uMorphPhaseA: pocketA.morphPhase
-            property real uMorphPhaseB: pocketB.morphPhase
-            property real uMorphRemovalActiveA: PanelMorph.removalEffectActive(pocketA.morphPhase) ? 1 : 0
-            property real uMorphRemovalActiveB: PanelMorph.removalEffectActive(pocketB.morphPhase) ? 1 : 0
+            property real uMorphPhaseA: pocketA.morphProgress
+            property real uMorphPhaseB: pocketB.morphProgress
+            property real uMorphRemovalActiveA: PanelMorph.removalEffectActive(pocketA.morphProgress) ? 1 : 0
+            property real uMorphRemovalActiveB: PanelMorph.removalEffectActive(pocketB.morphProgress) ? 1 : 0
             property real uMorphInset: PanelMorph.effectInset()
             property real uMorphOutset: PanelMorph.effectOutset()
             property real uSplitStrength: 0.52
@@ -610,7 +650,7 @@ Item {
     }
 
     // Independent morph slot. Geometry is written only when this slot is
-    // assigned to a panel — never rebound to live root.frameWidget* props.
+    // assigned to a panel — never rebound to live chromeState entries.
     component PocketHost: Item {
         id: pocket
 
@@ -625,15 +665,19 @@ Item {
         property bool attachBottom: false
         property real reveal: 0
         readonly property real borderProgress: borderTransition.progress
-        property bool geometryBehaviorEnabled: false
+        // A handoff morph (one panel's pocket becoming another's) runs on one
+        // eased clock, the rule fx/ResizeGlitch gives a panel's own resize:
+        // the edges are interpolated on `morphProgress`, and the shader builds
+        // the added area on the same value — the share of the way the edge
+        // has travelled — so new area resolves as the edge reaches it.
         property rect morphFromRect: Qt.rect(0, 0, 0, 0)
         property rect morphToRect: Qt.rect(0, 0, 0, 0)
         property rect morphEffectRect: Qt.rect(0, 0, 0, 0)
-        property real morphPhase: 1
+        property var morphFromEdges: ({ "left": 0, "right": 0, "top": 0, "bottom": 0 })
+        property var morphToEdges: ({ "left": 0, "right": 0, "top": 0, "bottom": 0 })
+        property real morphProgress: 1
         property real morphSeed: 0
-        readonly property bool geometryMorphing: morphPhaseAnimation.running
-            || fullLeftMorph.running || fullRightMorph.running
-            || fullTopMorph.running || fullBottomMorph.running
+        readonly property bool geometryMorphing: morphAnimation.running
         property int morphGeometryDuration: fb.root.chromeState.frameAnimationDuration
         readonly property vector4d morphFromVector: Qt.vector4d(
             morphFromRect.x, morphFromRect.y,
@@ -784,16 +828,24 @@ Item {
         }
 
         function snapGeometry(geo) {
-            geometryBehaviorEnabled = false;
+            morphAnimation.stop();
             pocket.assignGeometry(geo);
-            geometryBehaviorEnabled = true;
             const target = fb.geometryRect(geo);
             morphFromRect = Qt.rect(target.x, target.y,
                                     target.width, target.height);
             morphToRect = morphFromRect;
             morphEffectRect = morphFromRect;
-            morphPhaseAnimation.stop();
-            morphPhase = 1;
+            morphProgress = 1;
+        }
+
+        function applyMorphEdges() {
+            const t = morphProgress;
+            const a = morphFromEdges;
+            const b = morphToEdges;
+            fullLeft = a.left + (b.left - a.left) * t;
+            fullRight = a.right + (b.right - a.right) * t;
+            fullTop = a.top + (b.top - a.top) * t;
+            fullBottom = a.bottom + (b.bottom - a.bottom) * t;
         }
 
         function morphGeometry(geo) {
@@ -822,7 +874,7 @@ Item {
                 return;
             }
 
-            // Geometry publications can repeat while a Behavior is between its
+            // Geometry publications repeat while the morph is between its
             // current and requested value. Do not restart the same target.
             if (geometryMorphing && !PanelMorph.changed(morphToRect, target)) {
                 screenName = geo.screenName;
@@ -835,25 +887,35 @@ Item {
             }
 
             pocket.morphBorderOut();
-            if (!geometryMorphing) {
-                morphFromRect = current;
+            if (!geometryMorphing)
                 morphSeed = Math.random() * 997;
-                morphPhase = 0;
-                morphPhaseAnimation.restart();
-            }
-            morphToRect = target;
+            // A retarget restarts from the edge as painted, on what the beat
+            // had left — but never under 40% of it, so a late retarget still
+            // eases instead of snapping. Area the old morph already added is
+            // inside both rects now, so it stays put.
+            const remaining = geometryMorphing
+                ? PanelMorph.geometryDurationFactor(morphFromRect, target,
+                                                    morphProgress)
+                : 1;
+            morphAnimation.stop();
             morphGeometryDuration = Math.max(1, Math.round(
                 fb.root.chromeState.frameAnimationDuration
-                * PanelMorph.geometryDurationFactor(morphFromRect, target,
-                                                    morphPhase)));
+                * Math.max(0.4, remaining)));
+            morphFromRect = current;
+            morphToRect = target;
+            morphFromEdges = { "left": fullLeft, "right": fullRight,
+                               "top": fullTop, "bottom": fullBottom };
+            morphToEdges = { "left": geo.fullLeft, "right": geo.fullRight,
+                             "top": geo.fullTop, "bottom": geo.fullBottom };
             const rawEffect = PanelMorph.effectRect(morphFromRect, target);
             const effect = PanelMorph.intersectRect(
                 rawEffect, Qt.rect(fb.holeX, fb.holeY,
                                    fb.holeW, fb.holeH));
             morphEffectRect = Qt.rect(effect.x, effect.y,
                                       effect.width, effect.height);
-            geometryBehaviorEnabled = true;
-            pocket.assignGeometry(geo);
+            screenName = geo.screenName;
+            morphProgress = 0;
+            morphAnimation.restart();
         }
 
         function adoptAndMorph(nextOwner, geo) {
@@ -866,13 +928,22 @@ Item {
 
         // Owner stays until overwritten. Reuse keys off reveal <= 0.001 so an
         // openFresh() instant-zero cannot wipe the owner mid-assign.
-        onRevealChanged: fb.requestPaints()
+        // The frame canvas depends on drawCut and the pocket edges, never on
+        // reveal itself (the pocket's construction is the pocketPixelate
+        // layer's job). Repainting on every reveal tick re-rasterised and
+        // re-uploaded the full-screen canvas on each frame of every open and
+        // close: 4-6 ms of GUI-thread work per frame at 2560x1600, more than
+        // a whole 240 Hz frame, for no visible change.
         onDrawCutChanged: fb.requestPaints()
         onWidgetLeftChanged: fb.requestPaints()
         onWidgetRightChanged: fb.requestPaints()
         onWidgetTopChanged: fb.requestPaints()
         onWidgetBottomChanged: fb.requestPaints()
-        onMorphPhaseChanged: fb.requestPaints()
+        onMorphProgressChanged: {
+            if (morphAnimation.running)
+                pocket.applyMorphEdges();
+            fb.requestPaints();
+        }
         onGeometryMorphingChanged: fb.requestPaints()
 
         // The frame surface owns the panel fill/join/shadow material. Keep this
@@ -897,10 +968,14 @@ Item {
             cornerPower: fb.root.contentCornerPower
             originX: x
             originY: y
-            resolutionPixels: pocket.pixelSize
+            // A handoff morph's cells step down the open ladder on the beat's
+            // clock (OutCubic inverted from morphProgress), like its blocks.
+            resolutionPixels: pocket.geometryMorphing
+                ? PanelResolution.pixelsAt(1 - Math.pow(1 - pocket.morphProgress, 1 / 3))
+                : pocket.pixelSize
             externallyActive: pocket.geometryMorphing
             morphMaskEnabled: pocket.geometryMorphing
-            morphProgress: pocket.morphPhase
+            morphProgress: pocket.morphProgress
             morphFromRect: pocket.morphFromVector
             morphToRect: pocket.morphToVector
             morphInset: PanelMorph.effectInset()
@@ -937,55 +1012,21 @@ Item {
 
         }
 
-        Behavior on fullLeft {
-            enabled: pocket.geometryBehaviorEnabled
-
-            NumberAnimation {
-                id: fullLeftMorph
-                duration: pocket.morphGeometryDuration
-                easing.type: Easing.Linear
-            }
-        }
-
-        Behavior on fullRight {
-            enabled: pocket.geometryBehaviorEnabled
-
-            NumberAnimation {
-                id: fullRightMorph
-                duration: pocket.morphGeometryDuration
-                easing.type: Easing.Linear
-            }
-        }
-
-        Behavior on fullTop {
-            enabled: pocket.geometryBehaviorEnabled
-
-            NumberAnimation {
-                id: fullTopMorph
-                duration: pocket.morphGeometryDuration
-                easing.type: Easing.Linear
-            }
-        }
-
-        Behavior on fullBottom {
-            enabled: pocket.geometryBehaviorEnabled
-
-            NumberAnimation {
-                id: fullBottomMorph
-                duration: pocket.morphGeometryDuration
-                easing.type: Easing.Linear
-            }
-        }
-
+        // The handoff clock: edges and added area both ride it (see
+        // morphProgress). The edge eases as a panel's own resize does.
         NumberAnimation {
-            id: morphPhaseAnimation
+            id: morphAnimation
 
             target: pocket
-            property: "morphPhase"
+            property: "morphProgress"
             from: 0
             to: 1
-            duration: fb.root.chromeState.frameAnimationDuration
-            easing.type: Easing.Linear
+            duration: pocket.morphGeometryDuration
+            easing.type: Easing.OutCubic
+            onFinished: {
+                pocket.morphProgress = 1;
+                pocket.applyMorphEdges();
+            }
         }
 
     }

@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
+import qs.fx
 
 Panel {
   id: root
@@ -829,56 +830,54 @@ Panel {
 
   // Model rows read as a table: the share bar fills the row behind the label
   // instead of stacking under it, which keeps the whole dashboard on one screen.
-  component ModelRow: Item {
+  // A ListItem for the shell's shared row bands; it is a passive readout, so it
+  // never takes the cursor or selection (no rail, no glow) — the hover only
+  // brings up the token breakdown.
+  component ModelRow: ListItem {
     id: modelRow
     property var row: null
     property real share: 0
 
-    implicitHeight: modelName.implicitHeight + Style.spacing.lg
+    foreground: root.foreground
+    // The share bar's track, in place of ListItem's (unused) hover wash.
+    color: root.alpha(root.foreground, 0.05)
 
-    Rectangle {
+    // Clipped to the row's own squircle, so the bar's leading corners follow
+    // the silhouette and its trailing edge stays a straight fill level.
+    SquircleClipHost {
       anchors.fill: parent
-      radius: Style.cornerRadius
-      color: root.alpha(root.foreground, 0.05)
-    }
+      radius: modelRow.radius
 
-    Rectangle {
-      anchors.left: parent.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: parent.width * root.clamp(modelRow.share, 0, 1)
-      radius: Style.cornerRadius
-      color: root.alpha(root.foreground, 0.14)
+      Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: parent.width * root.clamp(modelRow.share, 0, 1)
+        color: root.alpha(root.foreground, 0.14)
 
-      Behavior on width {
-        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        Behavior on width {
+          NumberAnimation { duration: Math.round(Style.animationDuration * 0.64); easing.type: Easing.OutCubic }
+        }
       }
     }
 
-    Text {
-      id: modelName
-      text: modelRow.row ? modelRow.row.name : ""
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.bodySmall
-      elide: Text.ElideRight
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(8)
-      anchors.right: modelTokens.left
-      anchors.rightMargin: Style.space(8)
+    content: Text {
+      width: parent.width
       anchors.verticalCenter: parent.verticalCenter
+      text: modelRow.row ? modelRow.row.name : ""
+      color: modelRow.contentColor
+      font.family: root.fontFamily
+      font.pixelSize: modelRow.labelFontSize
+      elide: Text.ElideRight
     }
 
-    Text {
-      id: modelTokens
+    endIcon: Text {
+      anchors.verticalCenter: parent.verticalCenter
       text: modelRow.row ? usage.formatTokenCount(modelRow.row.total) : ""
       color: root.dim
       font.family: root.fontFamily
-      font.pixelSize: Style.font.bodySmall
+      font.pixelSize: modelRow.detailFontSize
       font.bold: true
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
     }
 
     MouseArea {

@@ -6,7 +6,6 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
-import "desktop/quick" as Quick
 
 ShellRoot {
     Variants {
@@ -23,20 +22,6 @@ ShellRoot {
             readonly property QtObject fakeBar: QtObject {
                 readonly property color foreground: "#cacccc"
                 readonly property color background: "#101315"
-            }
-            readonly property QtObject fakeQuickTheme: QtObject {
-                readonly property color bg: "#101315"
-                readonly property color fg: "#cacccc"
-                readonly property color ink: "#cacccc"
-                readonly property color inkDeep: "#8a9092"
-                readonly property color seal: "#c8a96b"
-                readonly property color sep: "#3b4042"
-                readonly property int contentCornerRadius: 8
-                readonly property real contentCornerPower: 4
-                readonly property int animationDuration: 0
-                readonly property string mono: "monospace"
-                readonly property string icoMute: "M"
-                readonly property string icoPower: "P"
             }
 
             function toggleStreamMute() {
@@ -89,24 +74,7 @@ ShellRoot {
                 }
             }
 
-            // The quick-menu callers use the same slider-only composition, but
-            // keep their own theme object and labels/actions.
-            Quick.QuickAudioBody {
-                x: 20
-                y: 110
-                width: 280
-                root: window.fakeQuickTheme
-                shell: null
-            }
 
-            Quick.QuickDisplayBody {
-                id: quickDisplayBody
-                x: 20
-                y: 280
-                width: 280
-                root: window.fakeQuickTheme
-                shell: null
-            }
 
             Text {
                 x: 340

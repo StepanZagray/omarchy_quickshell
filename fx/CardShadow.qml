@@ -47,6 +47,7 @@ ShaderEffect {
     property real maxAlpha: Style.shadow.alpha
     property real falloffStrength: Style.shadow.falloffStrength
     readonly property real spill: Style.shadow.spill
+    readonly property real progress: presentation.progress
     readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
 
     // Grow past the target by the full tail. Set here rather than at each call
@@ -81,5 +82,15 @@ ShaderEffect {
     // borderTransition.progress` and the pocket outline do on the frame side.
     ChromeTransition {
         id: presentation
+    }
+
+    // A resize drops the shadow at once and brings it back as a fresh open:
+    // held for one global animation (the resize beat), then up over half of
+    // one — the pocket shadow's morph behaviour (Chrome/FrameBorder).
+    function dropAndReturn() {
+        if (!open)
+            return;
+        presentation.stopAt(0);
+        presentation.open(true);
     }
 }

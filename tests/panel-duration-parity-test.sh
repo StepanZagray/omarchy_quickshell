@@ -25,7 +25,10 @@ require fx/PanelGlitchTransition.qml 'property real closeDurationFactor: 1' pane
 require fx/PanelContentTransition.qml 'closeDurationFactor: 1' content-close
 require fx/BootGlitch.qml 'property real closeDurationFactor: 1' chrome-close
 require fx/BootGlitch.qml 'durationMs \* distance' interrupted-close
-require plugins/menu/Menu.qml 'closeDurationFactor: 1' menu-close
+require Ui/OverlayCard.qml 'closeDurationFactor: 1' overlay-close
+require Ui/OverlayCard.qml 'duration: Style\.animationDuration' overlay-duration
+require plugins/menu/Menu.qml 'OverlayCard \{' menu-overlay-card
+forbid plugins/menu/Menu.qml 'animationDuration: [0-9]' menu-literal-duration
 require Chrome/FrameBorder.qml '\* Math\.abs\(value - reveal\)' frame-close
 forbid Chrome/FrameBorder.qml 'frameAnimationDuration \* 0\.6' frame-short-close
 forbid Ui/KeyboardPanel.qml 'animationDuration \* 0\.47' switch-short-close

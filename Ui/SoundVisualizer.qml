@@ -1,4 +1,4 @@
-// One sound visualizer for the whole shell, in six forms.
+// One sound visualizer for the whole shell, in ten forms.
 //
 // A visualizer is a *readout*, exactly like Ui/LevelMeter: it reports what the
 // audio is doing and has no hit target, no knob, and no interaction state. So
@@ -19,7 +19,7 @@
 // the same functions so a visualizer and a meter in the same panel read as one
 // family.
 //
-// `variant` picks the form. All six read the same `levels`:
+// `variant` picks the form (one file each in Ui/visualizer/). All read the same `levels`:
 //   "bars"    bottom-anchored stems on a groove baseline      (the default)
 //   "mirror"  stems fanned symmetrically about a centre axis
 //   "ladder"  discrete LED segments per column, falling peak caps
@@ -38,8 +38,8 @@
 // full of visualizers costs nothing. Under reduced motion the clock never runs
 // and the rest silhouette is what shows.
 import QtQuick
-import QtQuick.Effects
 import qs.Commons
+import "visualizer"
 
 Item {
     id: root
@@ -354,66 +354,6 @@ Item {
         }
     }
 
-    // One blurred copy of the stems. Instantiated more than once per strip at
-    // different radii — see the mirror form for why a single pass cannot look
-    // like light. `host` is the visualizer; the layer reads its geometry and
-    // ramp so the light always agrees with the bars it comes from.
-    component StemLight: Item {
-        id: lightLayer
-
-        property var host: null
-        property real reach: 0
-        // Blur spreads a thin source thin. This is what puts the alpha back,
-        // so a bar at an ordinary listening level still arrives as light.
-        property real alphaGain: 1
-        // 0 emits the bar's own ramp colour, 1 its white-mixed core.
-        property real hot: 0
-
-        // The layer, its texture and its blur pass only exist while they would
-        // paint something, so a strip with the glow off costs what it did
-        // before the glow existed.
-        layer.enabled: lightLayer.visible
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blur: 1
-            // Auto padding grows the OUTPUT past the strip, so a bar at full
-            // height still throws light above and below it instead of having
-            // it cut at the edge of the layer.
-            autoPaddingEnabled: true
-            blurMax: Math.max(2, Math.round(lightLayer.reach))
-        }
-
-        Repeater {
-            model: lightLayer.host ? lightLayer.host.columnCount : 0
-
-            Rectangle {
-                id: emitter
-
-                required property int index
-                readonly property var host: lightLayer.host
-                readonly property real level: emitter.host.levelAt(emitter.index)
-                readonly property real half: Math.max(Style.space(1), Math.round(lightLayer.height * 0.5 * (emitter.host.floorFraction + (1 - emitter.host.floorFraction) * emitter.level)))
-                // How much of the strip this pill fills, 0..1 — the one number
-                // its light is scaled by. A brighter source is still visible
-                // further out once the blur has spread it, so reach follows
-                // size without the kernel having to change per bar.
-                readonly property real fill: lightLayer.height > 0 ? Math.min(1, (emitter.half * 2) / lightLayer.height) : 0
-
-                x: emitter.host.columnX(emitter.index)
-                y: Math.round(lightLayer.height / 2) - emitter.half
-                width: emitter.host.columnW(emitter.index)
-                height: emitter.half * 2
-                radius: Math.min(width, height) / 2
-                // At rest a bar throws nothing, so silence stays dark rather
-                // than glowing at the floor level.
-                visible: emitter.level > 0.02
-                color: Util.alpha(Util.mix(emitter.host.rampAt(emitter.level), emitter.host.coreAt(emitter.level), lightLayer.hot), Math.min(1, emitter.fill * lightLayer.alphaGain))
-            }
-
-        }
-
-    }
-
     Loader {
         anchors.fill: parent
         sourceComponent: {
@@ -442,894 +382,95 @@ Item {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // bars — stems standing on a groove baseline. The plainest reading of a
-    // spectrum, and the one that survives being 28px tall.
+    // The forms themselves live in Ui/visualizer/, one file each. Each reads
+    // this item through `host`.
+
     Component {
         id: barsForm
 
-        Item {
-            anchors.fill: parent
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: Math.max(1, Style.space(1))
-                color: root.grooveColor
-            }
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: stem
-
-                    required property int index
-                    readonly property real level: root.levelAt(stem.index)
-                    readonly property real stemHeight: Math.max(Style.space(2), Math.round(root.height * (root.floorFraction + (1 - root.floorFraction) * stem.level)))
-
-                    x: root.columnX(stem.index)
-                    width: root.columnW(stem.index)
-                    height: parent.height
-
-                    Rectangle {
-                        id: body
-
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: stem.stemHeight
-                        radius: Math.min(width, height) / 2
-                        color: root.unlitColor
-                        visible: root.available
-
-                        // Ramp runs bottom-to-top so a column's colour reports
-                        // its own height, exactly as the meter's runs left to
-                        // right. The foot stays dim so the stem reads as
-                        // standing in the groove rather than floating on it.
-                        gradient: Gradient {
-                            orientation: Gradient.Vertical
-
-                            GradientStop {
-                                position: 0
-                                color: stem.level > 0.01 ? root.rampAt(stem.level) : root.unlitColor
-                            }
-
-                            GradientStop {
-                                position: 1
-                                color: stem.level > 0.01 ? Util.alpha(root.rampAt(stem.level * 0.3), 0.7) : root.unlitColor
-                            }
-
-                        }
-
-                        // The crest, not a full-height core: at 28px tall a
-                        // stripe down the whole stem just bleaches it, while a
-                        // bright cap draws the spectrum's outline and leaves
-                        // the body free to carry the ramp.
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.top: parent.top
-                            visible: stem.level > 0.03 && parent.height > Style.space(4)
-                            width: parent.width
-                            height: Math.max(1, Style.space(2))
-                            radius: height / 2
-                            color: root.coreAt(stem.level)
-                        }
-
-                    }
-
-                }
-
-            }
-
+        BarsForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // mirror — the same stems fanned about a centre axis. Reads as a waveform
-    // envelope rather than a bar chart, and the axis gives the strip a spine
-    // when everything is quiet.
     Component {
         id: mirrorForm
 
-        Item {
-            anchors.fill: parent
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: Math.max(1, Style.space(1))
-                color: root.grooveColor
-            }
-
-            // Per-stem light, drawn under the stems: one blurred copy of
-            // the stems per pass in root.stemGlowPasses, stacked. See that
-            // property for why a single pass cannot look like light.
-            //
-            // The source is the EXACT stem silhouette and never a grown one,
-            // for the same reason: growing the source only adds an opaque
-            // plateau before the ramp even starts.
-            Repeater {
-                model: root.stemGlow > 0.001 && root.available ? root.stemGlowPasses : []
-
-                StemLight {
-                    required property var modelData
-
-                    anchors.fill: parent
-                    host: root
-                    reach: root.stemGlowReach * modelData.reach
-                    alphaGain: modelData.gain
-                    hot: modelData.hot
-                    opacity: root.stemGlow * modelData.weight
-                }
-
-            }
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: fan
-
-                    required property int index
-                    readonly property real level: root.levelAt(fan.index)
-                    readonly property real half: Math.max(Style.space(1), Math.round(root.height * 0.5 * (root.floorFraction + (1 - root.floorFraction) * fan.level)))
-
-                    x: root.columnX(fan.index)
-                    width: root.columnW(fan.index)
-                    height: parent.height
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: fan.half * 2
-                        radius: Math.min(width, height) / 2
-                        visible: root.available
-                        color: fan.level > 0.01 ? root.rampAt(fan.level) : root.unlitColor
-
-                        // Brightest along the axis and falling off to both
-                        // rims, so the spine stays the hottest line on screen.
-                        Rectangle {
-                            anchors.centerIn: parent
-                            visible: fan.level > 0.04 && parent.width > 2
-                            width: Math.max(1, Math.round(parent.width * 0.44))
-                            height: Math.max(1, parent.height - Style.space(2))
-                            radius: width / 2
-
-                            gradient: Gradient {
-                                orientation: Gradient.Vertical
-
-                                GradientStop {
-                                    position: 0
-                                    color: Util.alpha(root.coreAt(fan.level), 0.15)
-                                }
-
-                                GradientStop {
-                                    position: 0.5
-                                    color: root.coreAt(fan.level)
-                                }
-
-                                GradientStop {
-                                    position: 1
-                                    color: Util.alpha(root.coreAt(fan.level), 0.15)
-                                }
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
-
+        MirrorForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // ladder — discrete segments with a falling peak cap. The VU cadence from
-    // Ui/LevelMeter's ladder, stood upright and repeated per band. With
-    // `ladderMirror` the rows are counted per half and every cell has a twin
-    // across the centre line, so the origin sits in the middle.
     Component {
         id: ladderForm
 
-        Item {
-            id: ladder
-
-            anchors.fill: parent
-
-            readonly property bool mirror: root.ladderMirror
-            readonly property real cellPitch: Math.max(Style.space(3), Style.space(4))
-            readonly property real gap: Math.max(1, Style.space(1))
-            // Rows on one side of the origin: the whole height upright, half
-            // of it per side when mirrored.
-            readonly property real span: ladder.mirror ? root.height / 2 : root.height
-            readonly property int rowCount: Math.max(ladder.mirror ? 2 : 3, Math.min(24, Math.floor(ladder.span / ladder.cellPitch)))
-            readonly property real exactRow: ladder.span / Math.max(1, ladder.rowCount)
-            readonly property int centreY: Math.round(root.height / 2)
-
-            function rowOffset(fromOrigin) {
-                return Math.round(fromOrigin * ladder.exactRow);
-            }
-
-            function rowH(fromOrigin) {
-                return Math.max(1, ladder.rowOffset(fromOrigin + 1) - ladder.rowOffset(fromOrigin) - ladder.gap);
-            }
-
-            // Upright: cells stack up from the bottom edge. Mirrored: the
-            // upper twin ends `gap` above the centre line and the lower one
-            // starts `gap` below it, so the axis stays a visible seam.
-            function cellY(fromOrigin, lower) {
-                if (!ladder.mirror)
-                    return root.height - ladder.rowOffset(fromOrigin + 1) + ladder.gap;
-
-                if (lower)
-                    return ladder.centreY + ladder.rowOffset(fromOrigin) + ladder.gap;
-
-                return ladder.centreY - ladder.rowOffset(fromOrigin) - ladder.gap - ladder.rowH(fromOrigin);
-            }
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: column
-
-                    required property int index
-                    readonly property real level: root.levelAt(column.index)
-                    readonly property real peak: root.peakAt(column.index)
-
-                    x: root.columnX(column.index)
-                    width: root.columnW(column.index)
-                    height: parent.height
-
-                    Repeater {
-                        model: ladder.mirror ? ladder.rowCount * 2 : ladder.rowCount
-
-                        Rectangle {
-                            id: cell
-
-                            required property int index
-                            // Counted from the origin (bottom edge, or the
-                            // centre line when mirrored), and lit from the
-                            // cell's leading edge: at a whisper the first
-                            // segment should answer immediately.
-                            readonly property bool lower: ladder.mirror && cell.index >= ladder.rowCount
-                            readonly property int fromOrigin: cell.lower ? cell.index - ladder.rowCount : cell.index
-                            readonly property real t: (cell.fromOrigin + 0.5) / ladder.rowCount
-                            readonly property bool lit: root.available && cell.fromOrigin / ladder.rowCount < column.level - 0.0001
-                            // The cap is the mark the level left behind — the
-                            // one thing on the strip that is not currently true.
-                            // Clamped: a peak of exactly 1.0 floors to rowCount,
-                            // which is one past the top cell, so an unclamped
-                            // test drops the cap for the whole hold every time a
-                            // band pegs — which loud passages do constantly.
-                            readonly property int capRow: Math.min(ladder.rowCount - 1, Math.floor(column.peak * ladder.rowCount))
-                            readonly property bool cap: root.available && root.peakHold && !cell.lit && column.peak > 0.02 && cell.capRow === cell.fromOrigin
-
-                            // With no source at all the matrix collapses to
-                            // its origin row, so "nothing playing" reads the
-                            // same across every form: one dim baseline, not a
-                            // full unlit grid that looks like a paused one.
-                            // Without the grid, unlit cells are simply absent.
-                            visible: root.available ? (cell.lit || cell.cap || root.ladderGrid) : cell.fromOrigin === 0
-                            x: 0
-                            y: ladder.cellY(cell.fromOrigin, cell.lower)
-                            width: parent.width
-                            height: ladder.rowH(cell.fromOrigin)
-                            radius: Math.max(1, Style.space(1))
-                            color: cell.cap ? Util.mix(root.rampAt(cell.t), "#ffffff", 0.55) : (cell.lit ? root.rampAt(cell.t) : (root.available ? root.unlitColor : root.grooveColor))
-                            opacity: cell.lit || cell.cap ? 1 : 0.75
-
-                            // The outermost lit segment takes the bright core,
-                            // so the spectrum's outline stays readable through
-                            // the segmentation.
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: cell.lit && (cell.fromOrigin + 1) / ladder.rowCount >= column.level - 0.0001
-                                radius: parent.radius
-                                color: root.coreAt(cell.t)
-                            }
-                        }
-
-                    }
-
-                }
-
-            }
-
+        LadderForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // dots — every cell drawn, lit ones ramped. The most typographic form:
-    // a fixed matrix that reads as texture from across the room and as data
-    // up close, and the one that changes silhouette least between silence and
-    // a chorus.
     Component {
         id: dotsForm
 
-        Item {
-            id: matrix
-
-            anchors.fill: parent
-
-            readonly property real dotPitch: Math.max(Style.space(4), Style.space(5))
-            readonly property int rowCount: Math.max(3, Math.min(16, Math.floor(root.height / matrix.dotPitch)))
-            readonly property real exactRow: root.height / Math.max(1, matrix.rowCount)
-            readonly property real dotSize: Math.max(1, Math.min(Math.round(matrix.exactRow) - Math.max(1, Style.space(1)), Math.round(root.exactPitch) - root.gutter))
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: dotColumn
-
-                    required property int index
-                    readonly property real level: root.levelAt(dotColumn.index)
-
-                    x: root.columnX(dotColumn.index)
-                    width: root.columnW(dotColumn.index)
-                    height: parent.height
-
-                    Repeater {
-                        model: matrix.rowCount
-
-                        Rectangle {
-                            id: dot
-
-                            required property int index
-                            readonly property int fromBottom: matrix.rowCount - 1 - dot.index
-                            readonly property real t: (dot.fromBottom + 0.5) / matrix.rowCount
-                            readonly property bool lit: root.available && dot.fromBottom / matrix.rowCount < dotColumn.level - 0.0001
-
-                            visible: root.available || dot.fromBottom === 0
-                            width: matrix.dotSize
-                            height: matrix.dotSize
-                            radius: width / 2
-                            x: Math.round((parent.width - width) / 2)
-                            y: Math.round(matrix.exactRow * dot.index + (matrix.exactRow - height) / 2)
-                            color: dot.lit ? root.rampAt(dot.t) : root.grooveColor
-                            // The top lit dot of each column is the crest and
-                            // takes the bright core, so the outline of the
-                            // spectrum stays readable inside the texture.
-                            opacity: dot.lit ? 1 : 0.7
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                visible: dot.lit && dot.fromBottom + 1 >= dotColumn.level * matrix.rowCount - 1 && parent.width > 3
-                                width: Math.max(1, Math.round(parent.width * 0.5))
-                                height: width
-                                radius: width / 2
-                                color: root.coreAt(dot.t)
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
-
+        DotsForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // ribbon — a filled area under a smoothed curve. No column edges at all,
-    // so it stops competing with the transport buttons underneath it and
-    // reads as one continuous object.
     Component {
         id: ribbonForm
 
-        Canvas {
-            id: ribbon
-
-            anchors.fill: parent
-            renderStrategy: Canvas.Cooperative
-
-            Connections {
-                function onSmoothChanged() {
-                    ribbon.requestPaint();
-                }
-
-                function onAvailableChanged() {
-                    ribbon.requestPaint();
-                }
-
-                target: root
-            }
-
-            onPaint: {
-                var ctx = ribbon.getContext("2d");
-                ctx.reset();
-                var w = ribbon.width;
-                var h = ribbon.height;
-                if (w <= 0 || h <= 0)
-                    return ;
-
-                var n = root.columnCount;
-                var floorY = h - Math.max(1, Style.space(1));
-
-                ctx.strokeStyle = root.css(root.grooveColor);
-                ctx.lineWidth = Math.max(1, Style.space(1));
-                ctx.beginPath();
-                ctx.moveTo(0, floorY + 0.5);
-                ctx.lineTo(w, floorY + 0.5);
-                ctx.stroke();
-
-                if (!root.available || n < 2)
-                    return ;
-
-                // Sample points at column centres, then join them with
-                // midpoint quadratics: a polyline through 30 columns in 28px
-                // of height reads as noise, a curve reads as a spectrum.
-                var xs = [];
-                var ys = [];
-                for (var i = 0; i < n; i++) {
-                    var lv = root.levelAt(i);
-                    xs.push(root.columnX(i) + root.exactPitch / 2);
-                    ys.push(floorY - floorY * (root.floorFraction + (1 - root.floorFraction) * lv));
-                }
-
-                function trace() {
-                    ctx.moveTo(xs[0], ys[0]);
-                    for (var k = 1; k < n - 1; k++) {
-                        var mx = (xs[k] + xs[k + 1]) / 2;
-                        var my = (ys[k] + ys[k + 1]) / 2;
-                        ctx.quadraticCurveTo(xs[k], ys[k], mx, my);
-                    }
-                    ctx.lineTo(xs[n - 1], ys[n - 1]);
-                }
-
-                var grad = ctx.createLinearGradient(0, 0, 0, floorY);
-                grad.addColorStop(0, root.css(Util.alpha(root.rampAt(Math.min(1, root.energy * 1.6 + 0.3)), 0.75)));
-                grad.addColorStop(0.55, root.css(Util.alpha(root.accentHigh, 0.3)));
-                grad.addColorStop(1, root.css(Util.alpha(root.accentLow, 0.06)));
-
-                ctx.beginPath();
-                trace();
-                ctx.lineTo(xs[n - 1], floorY);
-                ctx.lineTo(xs[0], floorY);
-                ctx.closePath();
-                ctx.fillStyle = grad;
-                ctx.fill();
-
-                // The crest is the bright core of this form: one lit edge
-                // riding the top of the fill.
-                ctx.beginPath();
-                trace();
-                ctx.lineWidth = Math.max(1, Style.space(2));
-                ctx.lineJoin = "round";
-                ctx.lineCap = "round";
-                ctx.strokeStyle = root.css(Util.alpha(root.coreAt(Math.min(1, root.energy * 1.6 + 0.2)), 0.2 + 0.8 * root.presence));
-                ctx.stroke();
-            }
+        RibbonForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // scope — a stroked symmetric outline and nothing else. The quietest
-    // option: at rest it is a single hairline through the middle of the strip,
-    // so the panel loses no ink when nothing is playing.
     Component {
         id: scopeForm
 
-        Canvas {
-            id: scope
-
-            anchors.fill: parent
-            renderStrategy: Canvas.Cooperative
-
-            Connections {
-                function onSmoothChanged() {
-                    scope.requestPaint();
-                }
-
-                function onAvailableChanged() {
-                    scope.requestPaint();
-                }
-
-                target: root
-            }
-
-            onPaint: {
-                var ctx = scope.getContext("2d");
-                ctx.reset();
-                var w = scope.width;
-                var h = scope.height;
-                if (w <= 0 || h <= 0)
-                    return ;
-
-                var mid = Math.round(h / 2) + 0.5;
-                var n = root.columnCount;
-
-                if (!root.available || n < 2) {
-                    ctx.strokeStyle = root.css(root.grooveColor);
-                    ctx.lineWidth = Math.max(1, Style.space(1));
-                    ctx.beginPath();
-                    ctx.moveTo(0, mid);
-                    ctx.lineTo(w, mid);
-                    ctx.stroke();
-                    return ;
-                }
-
-                var xs = [];
-                var amp = [];
-                for (var i = 0; i < n; i++) {
-                    xs.push(root.columnX(i) + root.exactPitch / 2);
-                    amp.push((h / 2 - Style.space(1)) * (root.floorFraction + (1 - root.floorFraction) * root.levelAt(i)));
-                }
-
-                function trace(sign) {
-                    ctx.moveTo(xs[0], mid + sign * amp[0]);
-                    for (var k = 1; k < n - 1; k++) {
-                        var mx = (xs[k] + xs[k + 1]) / 2;
-                        var my = mid + sign * (amp[k] + amp[k + 1]) / 2;
-                        ctx.quadraticCurveTo(xs[k], mid + sign * amp[k], mx, my);
-                    }
-                    ctx.lineTo(xs[n - 1], mid + sign * amp[n - 1]);
-                }
-
-                var tint = root.rampAt(Math.min(1, root.energy * 1.6 + 0.2));
-                ctx.lineJoin = "round";
-                ctx.lineCap = "round";
-
-                // Outer pass is the envelope, the thin inner pass is the lit
-                // axis — the same "tube" reading as the meter, drawn in line
-                // weight instead of fill.
-                ctx.strokeStyle = root.css(Util.alpha(tint, 0.18 + 0.67 * root.presence));
-                ctx.lineWidth = Math.max(1, Style.space(2));
-                ctx.beginPath();
-                trace(-1);
-                ctx.stroke();
-                ctx.beginPath();
-                trace(1);
-                ctx.stroke();
-
-                ctx.strokeStyle = root.css(Util.alpha(root.coreAt(Math.min(1, root.energy * 1.6 + 0.2)), 0.12 + 0.78 * root.presence));
-                ctx.lineWidth = Math.max(1, Style.space(1));
-                ctx.beginPath();
-                trace(-1);
-                ctx.stroke();
-                ctx.beginPath();
-                trace(1);
-                ctx.stroke();
-            }
+        ScopeForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // needles — hairline strokes mirrored about the axis. Dense and thin, so
-    // the strip reads as an oscilloscope comb rather than a bar chart; level
-    // is carried twice, by reach and by ink weight, so a quiet passage fades
-    // toward the axis instead of leaving short stubs standing.
     Component {
         id: needlesForm
 
-        Item {
-            anchors.fill: parent
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: Math.max(1, Style.space(1))
-                color: root.grooveColor
-            }
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: needle
-
-                    required property int index
-                    readonly property real level: root.levelAt(needle.index)
-                    readonly property real half: Math.max(1, Math.round(root.height * 0.5 * (root.floorFraction + (1 - root.floorFraction) * needle.level)))
-                    readonly property real ink: root.available ? 0.28 + 0.72 * Math.min(1, needle.level * 1.6) : 0
-
-                    x: root.columnX(needle.index)
-                    width: root.columnW(needle.index)
-                    height: parent.height
-
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, Style.space(1))
-                        height: needle.half * 2
-                        visible: root.available
-                        color: Util.alpha(root.rampAt(needle.level), needle.ink)
-                    }
-
-                    // The lit axis: one bright pixel row where every needle
-                    // crosses the centre, hotter with level.
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, Style.space(1))
-                        height: Math.max(1, Style.space(2))
-                        visible: root.available && needle.level > 0.02
-                        color: Util.alpha(root.coreAt(needle.level), needle.ink)
-                    }
-
-                }
-
-            }
-
+        NeedlesForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // beads — one disc per column, threaded on the axis. Diameter is the
-    // level, so the spectrum reads as a string of beads swelling and
-    // shrinking rather than as columns; nothing has a baseline to stand on.
     Component {
         id: beadsForm
 
-        Item {
-            anchors.fill: parent
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: Math.max(1, Style.space(1))
-                color: root.grooveColor
-            }
-
-            Repeater {
-                model: root.columnCount
-
-                Item {
-                    id: bead
-
-                    required property int index
-                    readonly property real level: root.levelAt(bead.index)
-                    readonly property real maxD: Math.min(root.height, root.columnW(bead.index) + Style.space(2))
-                    readonly property real d: root.available ? Math.max(Style.space(2), Math.round(maxD * (root.floorFraction + (1 - root.floorFraction) * bead.level))) : Style.space(2)
-
-                    x: root.columnX(bead.index)
-                    width: root.columnW(bead.index)
-                    height: parent.height
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: bead.d
-                        height: bead.d
-                        radius: bead.d / 2
-                        color: root.available && bead.level > 0.01 ? root.rampAt(bead.level) : root.unlitColor
-
-                        // Highlight off-centre toward the top, so the disc
-                        // reads as a bead with a surface rather than a dot.
-                        Rectangle {
-                            visible: root.available && bead.level > 0.05 && bead.d > 5
-                            x: Math.round(parent.width * 0.3)
-                            y: Math.round(parent.height * 0.22)
-                            width: Math.max(1, Math.round(parent.width * 0.3))
-                            height: width
-                            radius: width / 2
-                            color: Util.alpha(root.coreAt(bead.level), 0.85)
-                        }
-
-                    }
-
-                }
-
-            }
-
+        BeadsForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // wave — the ribbon folded about the axis. A filled symmetric envelope
-    // that fades outward from a lit spine, so the strip reads as a waveform
-    // with weight in it, and at rest collapses to the spine alone.
     Component {
         id: waveForm
 
-        Canvas {
-            id: wave
-
-            anchors.fill: parent
-            renderStrategy: Canvas.Cooperative
-
-            Connections {
-                function onSmoothChanged() {
-                    wave.requestPaint();
-                }
-
-                function onAvailableChanged() {
-                    wave.requestPaint();
-                }
-
-                target: root
-            }
-
-            onPaint: {
-                var ctx = wave.getContext("2d");
-                ctx.reset();
-                var w = wave.width;
-                var h = wave.height;
-                if (w <= 0 || h <= 0)
-                    return ;
-
-                var mid = Math.round(h / 2) + 0.5;
-                var n = root.columnCount;
-
-                ctx.strokeStyle = root.css(root.grooveColor);
-                ctx.lineWidth = Math.max(1, Style.space(1));
-                ctx.beginPath();
-                ctx.moveTo(0, mid);
-                ctx.lineTo(w, mid);
-                ctx.stroke();
-
-                if (!root.available || n < 2)
-                    return ;
-
-                var xs = [];
-                var amp = [];
-                for (var i = 0; i < n; i++) {
-                    xs.push(root.columnX(i) + root.exactPitch / 2);
-                    amp.push((h / 2 - Style.space(1)) * (root.floorFraction + (1 - root.floorFraction) * root.levelAt(i)));
-                }
-
-                function trace(sign, reverse) {
-                    if (!reverse) {
-                        ctx.moveTo(xs[0], mid + sign * amp[0]);
-                        for (var k = 1; k < n - 1; k++) {
-                            var mx = (xs[k] + xs[k + 1]) / 2;
-                            var my = mid + sign * (amp[k] + amp[k + 1]) / 2;
-                            ctx.quadraticCurveTo(xs[k], mid + sign * amp[k], mx, my);
-                        }
-                        ctx.lineTo(xs[n - 1], mid + sign * amp[n - 1]);
-                    } else {
-                        ctx.lineTo(xs[n - 1], mid + sign * amp[n - 1]);
-                        for (var j = n - 2; j > 0; j--) {
-                            var rx = (xs[j] + xs[j - 1]) / 2;
-                            var ry = mid + sign * (amp[j] + amp[j - 1]) / 2;
-                            ctx.quadraticCurveTo(xs[j], mid + sign * amp[j], rx, ry);
-                        }
-                        ctx.lineTo(xs[0], mid + sign * amp[0]);
-                    }
-                }
-
-                var tint = root.rampAt(Math.min(1, root.energy * 1.6 + 0.3));
-                var grad = ctx.createLinearGradient(0, 0, 0, h);
-                grad.addColorStop(0, root.css(Util.alpha(root.accentLow, 0.05)));
-                grad.addColorStop(0.5, root.css(Util.alpha(tint, 0.7)));
-                grad.addColorStop(1, root.css(Util.alpha(root.accentLow, 0.05)));
-
-                ctx.beginPath();
-                trace(-1, false);
-                trace(1, true);
-                ctx.closePath();
-                ctx.fillStyle = grad;
-                ctx.fill();
-
-                // Spine: the lit axis, the one line that never leaves.
-                ctx.strokeStyle = root.css(Util.alpha(root.coreAt(Math.min(1, root.energy * 1.6 + 0.2)), 0.25 + 0.75 * root.presence));
-                ctx.lineWidth = Math.max(1, Style.space(1));
-                ctx.beginPath();
-                ctx.moveTo(0, mid);
-                ctx.lineTo(w, mid);
-                ctx.stroke();
-            }
+        WaveForm {
+            host: root
         }
 
     }
 
-    // ---------------------------------------------------------------------
-    // steps — a mirrored stepped silhouette. Each column is a flat tread at
-    // its level, joined by risers into one closed outline: pixel-era, no
-    // curve, no cell grid, and the outline is the only bright element.
     Component {
         id: stepsForm
 
-        Canvas {
-            id: steps
-
-            anchors.fill: parent
-            renderStrategy: Canvas.Cooperative
-
-            Connections {
-                function onSmoothChanged() {
-                    steps.requestPaint();
-                }
-
-                function onAvailableChanged() {
-                    steps.requestPaint();
-                }
-
-                target: root
-            }
-
-            onPaint: {
-                var ctx = steps.getContext("2d");
-                ctx.reset();
-                var w = steps.width;
-                var h = steps.height;
-                if (w <= 0 || h <= 0)
-                    return ;
-
-                var mid = Math.round(h / 2);
-                var n = root.columnCount;
-                var g = Math.max(1, Style.space(1));
-
-                if (!root.available || n < 1) {
-                    ctx.fillStyle = root.css(root.grooveColor);
-                    ctx.fillRect(0, mid - Math.floor(g / 2), w, g);
-                    return ;
-                }
-
-                // Amplitudes snapped to whole pixels so treads sit on the
-                // same sub-pixel phase and every riser is crisp.
-                var x0 = [];
-                var x1 = [];
-                var amp = [];
-                for (var i = 0; i < n; i++) {
-                    x0.push(root.columnX(i));
-                    x1.push(root.columnX(i) + root.columnW(i) + root.gutter);
-                    amp.push(Math.max(1, Math.round((h / 2 - g) * (root.floorFraction + (1 - root.floorFraction) * root.levelAt(i)))));
-                }
-                x1[n - 1] = w;
-
-                function outline(sign) {
-                    ctx.moveTo(x0[0], mid + sign * amp[0]);
-                    for (var k = 0; k < n; k++) {
-                        ctx.lineTo(x0[k], mid + sign * amp[k]);
-                        ctx.lineTo(x1[k], mid + sign * amp[k]);
-                    }
-                }
-
-                var tint = root.rampAt(Math.min(1, root.energy * 1.6 + 0.3));
-
-                // Flat fill: one alpha, no gradient. The silhouette is the
-                // whole statement.
-                ctx.beginPath();
-                ctx.moveTo(x0[0], mid - amp[0]);
-                for (var a = 0; a < n; a++) {
-                    ctx.lineTo(x0[a], mid - amp[a]);
-                    ctx.lineTo(x1[a], mid - amp[a]);
-                }
-                for (var b = n - 1; b >= 0; b--) {
-                    ctx.lineTo(x1[b], mid + amp[b]);
-                    ctx.lineTo(x0[b], mid + amp[b]);
-                }
-                ctx.closePath();
-                ctx.fillStyle = root.css(Util.alpha(tint, 0.22 + 0.2 * root.presence));
-                ctx.fill();
-
-                // Crisp one-pixel outline on the half-pixel grid.
-                ctx.lineWidth = g;
-                ctx.lineJoin = "miter";
-                ctx.strokeStyle = root.css(Util.alpha(root.coreAt(Math.min(1, root.energy * 1.6 + 0.2)), 0.35 + 0.65 * root.presence));
-                ctx.beginPath();
-                ctx.moveTo(x0[0], mid - amp[0] + 0.5);
-                for (var c = 0; c < n; c++) {
-                    ctx.lineTo(x0[c] + 0.5, mid - amp[c] + 0.5);
-                    ctx.lineTo(x1[c] - 0.5, mid - amp[c] + 0.5);
-                }
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(x0[0], mid + amp[0] - 0.5);
-                for (var d = 0; d < n; d++) {
-                    ctx.lineTo(x0[d] + 0.5, mid + amp[d] - 0.5);
-                    ctx.lineTo(x1[d] - 0.5, mid + amp[d] - 0.5);
-                }
-                ctx.stroke();
-            }
+        StepsForm {
+            host: root
         }
 
     }

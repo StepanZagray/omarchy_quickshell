@@ -8,7 +8,9 @@ import qs.Ui
 import "Model.js" as Model
 
 // Centered Wi-Fi share overlay: no card, just the QR code floating on a
-// heavy scrim. Esc or the scrim dismiss it.
+// heavy scrim. Esc or the scrim dismiss it. The window is a Ui/OverlayCard
+// with a transparent, borderless, shadowless card, so it comes and goes with
+// the same construct beat as the launcher and the other modal overlays.
 //
 // Standalone panel plugin: each summon regenerates the code via
 // omarchy-network-qr, which emits the interface, security, and SSID it
@@ -74,6 +76,16 @@ Item {
       qrProc.running = false
     }
     if (pwProc.running) pwProc.running = false
+    // The Wi-Fi password only enters shell memory while the card is up.
+    root.password = ""
+    root.passwordVisible = false
+    root.passwordError = ""
+    // The code itself stays on the card through the close beat (it
+    // deconstructs rather than collapsing); clearView() drops it once the
+    // window has unmapped.
+  }
+
+  function clearView() {
     root.qrSize = 0
     root.qrRows = []
     root.error = ""
@@ -81,10 +93,6 @@ Item {
     root.iface = ""
     root.ssid = ""
     root.secured = false
-    // The Wi-Fi password only enters shell memory while the card is up.
-    root.password = ""
-    root.passwordVisible = false
-    root.passwordError = ""
   }
 
   function dismiss() {
@@ -210,26 +218,32 @@ Item {
     }
   }
 
-  PanelWindow {
-    visible: root.opened
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.namespace: "omarchy-network-qr"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+  // At rest this looks like the bare scrim it replaced: a deep scrim, and a
+  // card with no fill, border, or shadow sized to the content.
+  OverlayCard {
+    id: overlay
 
+    // Narrow or heavily scaled outputs: shrink the whole card rather than
+    // clipping it at the screen edge.
+    readonly property real fitScale: Math.min(1,
+      (width - Style.space(32)) / Math.max(1, content.implicitWidth),
+      (height - Style.space(32)) / Math.max(1, content.implicitHeight))
+
+    shown: root.opened
+    WlrLayershell.namespace: "omarchy-network-qr"
+    // Rounded up to even: the content is centred in the card by anchors.centerIn,
+    // which pixel-aligns an odd size downward while OverlayCard centres the
+    // card with Math.round. An even (invisible) card lands the content on
+    // the same pixel row it had as a bare centred item.
+    cardWidth: 2 * Math.ceil(content.implicitWidth * fitScale / 2)
+    cardHeight: 2 * Math.ceil(content.implicitHeight * fitScale / 2)
+    cardColor: "transparent"
+    castShadow: false
     // Deep scrim: the floating code needs the backdrop to carry the contrast
     // on any wallpaper.
-    Rectangle {
-      anchors.fill: parent
-      color: Qt.rgba(0, 0, 0, 0.78)
-
-      MouseArea {
-        anchors.fill: parent
-        onClicked: root.dismiss()
-      }
-    }
+    scrim: Qt.rgba(0, 0, 0, 0.78)
+    onOutsideClicked: root.dismiss()
+    onVisibleChanged: if (!visible && !root.opened) root.clearView()
 
     Item {
       id: keyCatcher
@@ -242,14 +256,7 @@ Item {
         anchors.centerIn: parent
         width: content.implicitWidth
         height: content.implicitHeight
-        // Narrow or heavily scaled outputs: shrink the whole card rather than
-        // clipping it at the screen edge.
-        scale: Math.min(1,
-          (keyCatcher.width - Style.space(32)) / Math.max(1, width),
-          (keyCatcher.height - Style.space(32)) / Math.max(1, height))
-
-        // Swallow clicks so only the scrim outside the content dismisses.
-        MouseArea { anchors.fill: parent; onClicked: {} }
+        scale: overlay.fitScale
 
         ColumnLayout {
           id: content

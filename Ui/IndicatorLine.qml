@@ -1,5 +1,4 @@
-import "../fx"
-import "../fx/PanelResolution.js" as PanelResolution
+import qs.fx
 import QtQuick
 import qs.Commons
 

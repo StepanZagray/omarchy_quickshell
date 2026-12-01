@@ -6,6 +6,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import qs.Commons
 import "ImagePickerModel.js" as ImagePickerModel
+import qs.fx
 
 Item {
   id: root
@@ -45,8 +46,49 @@ Item {
   property int sliceSpacing: -30
   property int skewOffset: 28
   property int bottomChromeHeight: showLabels ? (filterable ? 104 : 74) : (filterable ? 60 : 30)
+  readonly property real cardHeight: expandedHeight + Style.space(30) + bottomChromeHeight
+
+  // The carousel is on screen. Once it has constructed it stays presented
+  // through a reuse (openSelector clears layoutSettled for a tick), so a
+  // second request re-lays the carousel out in place instead of rebuilding it.
+  readonly property bool presented: opened && imagesLoaded && imageArray.length > 0
+                                    && (layoutSettled || transition.phase > 0.999)
 
   onOpenedChanged: if (!opened) layoutSettled = false
+
+  // The shell's open/close construct beat — the same pieces Ui/OverlayCard
+  // uses (fx/PanelGlitchTransition in its free-standing profile, a layered
+  // ContentGlitch, fx/BootGlitch on top) — applied to the chromeless carousel.
+  // The window stays mapped until the close beat has run out.
+  onPresentedChanged: {
+    if (presented) {
+      const fresh = transition.phase < 0.001
+      transition.open(fresh)
+      bootGlitch.open(fresh)
+    } else {
+      transition.close()
+      bootGlitch.close()
+    }
+  }
+
+  Component.onCompleted: {
+    transition.stopAt(0)
+    bootGlitch.stopAt(0)
+  }
+
+  PanelGlitchTransition {
+    id: transition
+    duration: Style.animationDuration
+    closeDurationFactor: 1
+    freeStanding: true
+  }
+
+  QtObject {
+    id: glitchTheme
+    readonly property color accent: Color.accent
+    readonly property color ink: Color.foreground
+    readonly property int animationDuration: Style.animationDuration
+  }
 
   function scriptPath(name) {
     return omarchyPath + "/shell/plugins/image-picker/" + name
@@ -362,7 +404,7 @@ Item {
   PanelWindow {
     id: panel
 
-    visible: root.opened
+    visible: root.opened || transition.phase > 0.001
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     WlrLayershell.namespace: "omarchy-image-selector"
@@ -372,7 +414,7 @@ Item {
 
     Rectangle {
       anchors.fill: parent
-      visible: root.opened && root.imagesLoaded
+      visible: (root.opened && root.imagesLoaded) || transition.phase > 0.001
       color: root.scrim
     }
 
@@ -382,12 +424,53 @@ Item {
       onClicked: root.cancel()
     }
 
+    // What the construct beat layers: the full window width at the card's
+    // height, because the carousel overflows the card sideways (clip: false)
+    // and a layer clips to its item — a card-sized layer would cut the outer
+    // slices off for the whole beat.
     Item {
-      id: card
-      visible: root.opened && root.imagesLoaded && root.layoutSettled && root.imageArray.length > 0
-      width: Math.min(parent.width - 80, root.expandedWidth + 13 * (root.sliceWidth + root.sliceSpacing) + 40)
-      height: root.expandedHeight + Style.space(30) + root.bottomChromeHeight
-      anchors.centerIn: parent
+      id: stage
+      visible: root.presented || transition.phase > 0.001
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      height: card.height
+      layer.enabled: transition.layerRequired
+      layer.smooth: false
+
+      layer.effect: ContentGlitch {
+        sectionReveal: true
+        // Free-standing: constructs from its centre, like Ui/OverlayCard.
+        sectionDirectional: false
+        progress: transition.progress
+        quality: transition.quality
+        resolutionPixels: transition.resolutionPixels
+        direction: Qt.vector2d(0, 1)
+        seed: transition.seed
+        splitStrength: transition.splitStrength
+        splitPixels: transition.splitPixels
+        // Chromeless: no silhouette to round, the slices are the shape.
+        corner: 0
+        accent: glitchTheme.accent
+      }
+
+      Item {
+        id: card
+        width: Math.min(parent.width - 80, root.expandedWidth + 13 * (root.sliceWidth + root.sliceSpacing) + 40)
+        height: root.cardHeight
+        anchors.centerIn: parent
+
+        // A reuse that toggles labels/filter changes the bottom chrome; ease the
+        // card (and so the centred carousel) there instead of jumping. Snaps
+        // while opening or closing, like Ui/OverlayCard.
+        Behavior on height {
+          enabled: root.presented && transition.phase > 0.999 && Style.animationDuration > 0
+
+          NumberAnimation {
+            duration: Style.animationDuration
+            easing.type: Easing.OutCubic
+          }
+        }
 
         MouseArea { anchors.fill: parent; onClicked: {} }
 
@@ -395,8 +478,9 @@ Item {
           id: carousel
           anchors.top: parent.top
           anchors.topMargin: Style.space(30)
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: root.bottomChromeHeight
+          // Fixed rather than anchored to the bottom chrome, so the slices
+          // keep their size while the card height eases.
+          height: root.expandedHeight
           anchors.horizontalCenter: parent.horizontalCenter
           width: root.expandedWidth + 13 * (root.sliceWidth + root.sliceSpacing)
           clip: false
@@ -575,6 +659,19 @@ Item {
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight
         }
+      }
+
+      // Construction cells over the selected preview, the card of this picker.
+      BootGlitch {
+        id: bootGlitch
+        x: card.x + carousel.x + carousel.previewX
+        y: card.y + carousel.y
+        width: root.expandedWidth
+        height: root.expandedHeight
+        theme: glitchTheme
+        openDuration: Style.animationDuration
+        resolutionPixels: transition.resolutionPixels
+      }
     }
   }
 }

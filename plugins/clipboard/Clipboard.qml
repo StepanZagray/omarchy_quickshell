@@ -92,7 +92,6 @@ Item {
 
   function requestClearHistory() {
     if (root.history.length === 0) return
-    clearConfirm.selectedIndex = 1
     root.clearConfirmOpen = true
   }
 
@@ -134,10 +133,9 @@ Item {
   function rebuildDisplay() {
     var rows = ClipboardHistory.displayRows(root.history, root.filterText, 50)
 
-    displayModel.clear()
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i]
-      displayModel.append({
+    KeyedModel.sync(displayModel, rows.map(function(row) {
+      return {
+        key: row.entryType + "\n" + row.path + "\n" + row.fullText,
         entryType: row.entryType,
         fullText: row.fullText,
         previewText: row.previewText,
@@ -145,8 +143,8 @@ Item {
         path: row.path,
         mime: row.mime,
         historyIndex: row.index
-      })
-    }
+      }
+    }), "key")
 
     if (displayModel.count === 0) selectedIndex = 0
     else if (selectedIndex >= displayModel.count) selectedIndex = displayModel.count - 1
@@ -245,7 +243,7 @@ Item {
 
   PointerMoveGate {
     id: pointerGate
-    referenceItem: card
+    referenceItem: panel.card
   }
 
   FileView {
@@ -312,293 +310,282 @@ Item {
     }
   }
 
-  PanelWindow {
+  // The picker card: Ui/OverlayCard owns the open/close construct beat, the
+  // shadow and the scrim, the same as the launcher's; this supplies the size
+  // and the content.
+  OverlayCard {
     id: panel
-    visible: root.opened
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.opened
     WlrLayershell.namespace: "omarchy-clipboard"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    exclusionMode: ExclusionMode.Ignore
+    // The list follows the search at once; only the card eases to it.
+    contentGlitch: false
+    onOutsideClicked: root.close()
 
-    Rectangle {
+    cardWidth: root.cardWidth
+    cardHeight: root.cardHeight
+    cardColor: root.background
+    borderSpec: root.borderSpec
+    radius: root.frameCornerRadius
+    padding: root.contentMargin
+    scrim: root.scrim
+
+    Item {
+      id: keyCatcher
       anchors.fill: parent
-      color: root.scrim
-    }
+      z: root.clearConfirmOpen ? 20 : 0
+      focus: true
 
-    MouseArea {
-      anchors.fill: parent
-      onClicked: root.close()
-    }
-
-    BorderSurface {
-      id: card
-      width: root.cardWidth
-      height: root.cardHeight
-      radius: root.frameCornerRadius
-      anchors.centerIn: parent
-      color: root.background
-      borderSpec: root.borderSpec
-      shadow: true
-      padding: root.contentMargin
-
-      MouseArea { anchors.fill: parent; onClicked: {} }
-
-      Item {
-        id: keyCatcher
-        anchors.fill: parent
-        z: root.clearConfirmOpen ? 20 : 0
-        focus: true
-
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-          if (root.clearConfirmOpen) {
-            if (clearConfirm.handleKey(event)) event.accepted = true
-            return
-          }
-
-          if (event.key === Qt.Key_Escape) {
-            if (root.filterText) root.setFilter("")
-            else root.close()
-            event.accepted = true
-          } else if (Util.editsFilter(event, root.filterText)) {
-            root.setFilter(Util.editedFilter(event, root.filterText))
-            event.accepted = true
-          } else if (event.key === Qt.Key_Delete) {
-            if (event.modifiers & Qt.ShiftModifier) root.requestClearHistory()
-            else root.removeDisplayIndex(root.selectedIndex)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Up) {
-            root.select(-1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Down) {
-            root.select(1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageUp) {
-            root.select(-6)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageDown) {
-            root.select(6)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Home) {
-            root.selectAbsolute(0)
-            event.accepted = true
-          } else if (event.key === Qt.Key_End) {
-            root.selectAbsolute(displayModel.count - 1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.cursorActive && (event.modifiers & Qt.AltModifier)) root.openIndex(root.selectedIndex)
-            else if (root.cursorActive && (event.modifiers & Qt.ShiftModifier)) root.copyIndex(root.selectedIndex)
-            else if (root.cursorActive) root.activateIndex(root.selectedIndex)
-            else if (displayModel.count > 0) root.cursorActive = true
-            event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
-            root.setFilter(root.filterText + event.text)
-            event.accepted = true
-          }
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (root.clearConfirmOpen) {
+          if (clearConfirm.handleKey(event)) event.accepted = true
+          return
         }
 
-        ConfirmDialog {
-          id: clearConfirm
-
-          anchors.fill: parent
-          opened: root.clearConfirmOpen
-          z: 10
-          message: "Delete entire clipboard history?"
-          confirmText: "Delete"
-          background: root.background
-          foreground: root.foreground
-          scrim: root.scrim
-          selectedBackground: root.selectedBackground
-          selectedText: root.selectedText
-          fontFamily: root.fontFamily
-          cornerRadius: root.frameCornerRadius
-          onCanceled: root.cancelClearHistory()
-          onConfirmed: root.confirmClearHistory()
+        if (event.key === Qt.Key_Escape) {
+          if (root.filterText) root.setFilter("")
+          else root.close()
+          event.accepted = true
+        } else if (Util.editsFilter(event, root.filterText)) {
+          root.setFilter(Util.editedFilter(event, root.filterText))
+          event.accepted = true
+        } else if (event.key === Qt.Key_Delete) {
+          if (event.modifiers & Qt.ShiftModifier) root.requestClearHistory()
+          else root.removeDisplayIndex(root.selectedIndex)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Up) {
+          root.select(-1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+          root.select(1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageUp) {
+          root.select(-6)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageDown) {
+          root.select(6)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Home) {
+          root.selectAbsolute(0)
+          event.accepted = true
+        } else if (event.key === Qt.Key_End) {
+          root.selectAbsolute(displayModel.count - 1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (root.cursorActive && (event.modifiers & Qt.AltModifier)) root.openIndex(root.selectedIndex)
+          else if (root.cursorActive && (event.modifiers & Qt.ShiftModifier)) root.copyIndex(root.selectedIndex)
+          else if (root.cursorActive) root.activateIndex(root.selectedIndex)
+          else if (displayModel.count > 0) root.cursorActive = true
+          event.accepted = true
+        } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+          root.setFilter(root.filterText + event.text)
+          event.accepted = true
         }
       }
 
-      Column {
+      ConfirmDialog {
+        id: clearConfirm
+
         anchors.fill: parent
-        anchors.topMargin: card.contentTopInset
-        anchors.rightMargin: card.contentRightInset
-        anchors.bottomMargin: card.contentBottomInset
-        anchors.leftMargin: card.contentLeftInset
-        spacing: root.contentSpacing
+        opened: root.clearConfirmOpen
+        z: 10
+        message: "Delete entire clipboard history?"
+        confirmText: "Delete"
+        background: root.background
+        foreground: root.foreground
+        scrim: root.scrim
+        selectedBackground: root.selectedBackground
+        selectedText: root.selectedText
+        fontFamily: root.fontFamily
+        cornerRadius: root.frameCornerRadius
+        onCanceled: root.cancelClearHistory()
+        onConfirmed: root.confirmClearHistory()
+      }
+    }
 
-        Rectangle {
-          width: parent.width
-          height: root.headerHeight
-          radius: root.cornerRadius
-          color: "transparent"
+    Column {
+      anchors.fill: parent
+      anchors.topMargin: panel.card.contentTopInset
+      anchors.rightMargin: panel.card.contentRightInset
+      anchors.bottomMargin: panel.card.contentBottomInset
+      anchors.leftMargin: panel.card.contentLeftInset
+      spacing: root.contentSpacing
 
-          Text {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.filterText || "Search clipboard…"
-            color: root.foreground
-            opacity: root.filterText ? 1 : 0.58
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.heading
-            elide: Text.ElideRight
-          }
+      Rectangle {
+        width: parent.width
+        height: root.headerHeight
+        radius: root.cornerRadius
+        color: "transparent"
+
+        Text {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.filterText || "Search clipboard…"
+          color: root.foreground
+          opacity: root.filterText ? 1 : 0.58
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.heading
+          elide: Text.ElideRight
         }
+      }
 
-        Item {
-          width: parent.width
-          height: parent.height - root.headerHeight - root.contentSpacing
+      Item {
+        width: parent.width
+        height: parent.height - root.headerHeight - root.contentSpacing
 
-          Row {
-            anchors.fill: parent
-            spacing: 0
+        Row {
+          anchors.fill: parent
+          spacing: 0
 
-            Item {
-              width: parent.width / 2
-              height: parent.height
+          Item {
+            width: parent.width / 2
+            height: parent.height
+            clip: true
+
+            ListView {
+              id: resultList
+              anchors.fill: parent
+              anchors.rightMargin: root.contentMargin
+              model: displayModel
               clip: true
+              spacing: Style.space(4)
+              boundsBehavior: Flickable.StopAtBounds
+              move: rowMotion.move
+              displaced: rowMotion.displaced
 
-              ListView {
-                id: resultList
-                anchors.fill: parent
-                anchors.rightMargin: root.contentMargin
-                model: displayModel
-                clip: true
-                spacing: Style.space(4)
-                boundsBehavior: Flickable.StopAtBounds
+              RowMotion { id: rowMotion }
 
-                delegate: ListItem {
-                  id: row
-                  required property int index
-                  required property string entryType
-                  required property string previewText
-                  required property string fullText
-                  required property string previewImage
+              delegate: ListItem {
+                id: row
+                required property int index
+                required property string entryType
+                required property string previewText
+                required property string fullText
+                required property string previewImage
 
-                  hasCursor: root.cursorActive && index === root.selectedIndex
-                  foreground: root.foreground
+                hasCursor: root.cursorActive && index === root.selectedIndex
+                foreground: root.foreground
 
-                  width: ListView.view.width
-                  height: root.rowHeight
-                  radius: root.cornerRadius
-                  // Thumbnails, not glyphs: this row's leading slot is as wide
-                  // as the old image band so previews keep their size.
-                  iconSlotWidth: root.rowHeight - Style.space(8) * 2
-                  iconVisible: row.previewImage.length > 0
+                width: ListView.view.width
+                height: root.rowHeight
+                radius: root.cornerRadius
+                // Thumbnails, not glyphs: this row's leading slot is as wide
+                // as the old image band so previews keep their size.
+                iconSlotWidth: root.rowHeight - Style.space(8) * 2
+                iconVisible: row.previewImage.length > 0
 
-                  icon: Image {
-                    visible: row.previewImage.length > 0
-                    anchors.centerIn: parent
-                    width: parent.width
-                    height: parent.width
-                    source: row.previewImage
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    smooth: true
+                icon: Image {
+                  visible: row.previewImage.length > 0
+                  anchors.centerIn: parent
+                  width: parent.width
+                  height: parent.width
+                  source: row.previewImage
+                  fillMode: Image.PreserveAspectFit
+                  asynchronous: true
+                  smooth: true
+                }
+
+                content: Text {
+                  width: parent.width
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: row.previewText
+                  color: row.contentColor
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.title
+                  opacity: row.entryType === "image" || row.entryType === "file" ? 0.72 : 1.0
+                  elide: Text.ElideRight
+                  wrapMode: Text.NoWrap
+                  verticalAlignment: Text.AlignVCenter
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onPositionChanged: function(mouse) {
+                    root.selectFromPointer(row.index, row, mouse)
                   }
-
-                  content: Text {
-                    width: parent.width
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: row.previewText
-                    color: row.contentColor
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.title
-                    opacity: row.entryType === "image" || row.entryType === "file" ? 0.72 : 1.0
-                    elide: Text.ElideRight
-                    wrapMode: Text.NoWrap
-                    verticalAlignment: Text.AlignVCenter
-                  }
-
-                  MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onPositionChanged: function(mouse) {
-                      root.selectFromPointer(row.index, row, mouse)
-                    }
-                    onClicked: {
-                      root.cursorActive = true
-                      root.selectedIndex = row.index
-                      root.activateIndex(row.index)
-                    }
+                  onClicked: {
+                    root.cursorActive = true
+                    root.selectedIndex = row.index
+                    root.activateIndex(row.index)
                   }
                 }
               }
             }
-
-            Item {
-              width: parent.width / 2
-              height: parent.height
-              clip: true
-
-              property var activeRow: displayModel.count > 0 && root.selectedIndex >= 0 && root.selectedIndex < displayModel.count ? displayModel.get(root.selectedIndex) : null
-
-              Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: Style.normalBorderWidth
-                color: Util.alpha(root.border, 0.28)
-              }
-
-              Text {
-                visible: parent.activeRow && !parent.activeRow.previewImage
-                anchors.fill: parent
-                anchors.leftMargin: root.contentMargin
-                anchors.rightMargin: 0
-                anchors.topMargin: 0
-                anchors.bottomMargin: 0
-                text: parent.activeRow ? parent.activeRow.fullText : ""
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.title
-                wrapMode: Text.WrapAnywhere
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignTop
-              }
-
-              Image {
-                visible: parent.activeRow && parent.activeRow.previewImage
-                anchors.fill: parent
-                anchors.leftMargin: root.contentMargin
-                anchors.rightMargin: 0
-                anchors.topMargin: 0
-                anchors.bottomMargin: 0
-                source: parent.activeRow ? parent.activeRow.previewImage : ""
-                fillMode: Image.PreserveAspectFit
-                verticalAlignment: Image.AlignTop
-                asynchronous: true
-                smooth: true
-              }
-            }
           }
 
-          Column {
-            anchors.centerIn: parent
-            spacing: Style.space(8)
-            visible: displayModel.count === 0
+          Item {
+            width: parent.width / 2
+            height: parent.height
+            clip: true
 
-            Text {
-              text: "󰅌"
-              color: root.selectedText
-              opacity: 0.8
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.displayLarge
-              horizontalAlignment: Text.AlignHCenter
-              width: parent.width
+            property var activeRow: displayModel.count > 0 && root.selectedIndex >= 0 && root.selectedIndex < displayModel.count ? displayModel.get(root.selectedIndex) : null
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.top: parent.top
+              anchors.bottom: parent.bottom
+              width: Style.normalBorderWidth
+              color: Util.alpha(root.border, 0.28)
             }
 
             Text {
-              text: root.history.length === 0 ? "Clipboard is empty" : "No matches for “" + root.filterText + "”"
+              visible: parent.activeRow && !parent.activeRow.previewImage
+              anchors.fill: parent
+              anchors.leftMargin: root.contentMargin
+              anchors.rightMargin: 0
+              anchors.topMargin: 0
+              anchors.bottomMargin: 0
+              text: parent.activeRow ? parent.activeRow.fullText : ""
               color: root.foreground
-              opacity: 0.7
               font.family: root.fontFamily
               font.pixelSize: Style.font.title
-              horizontalAlignment: Text.AlignHCenter
-              width: parent.width
+              wrapMode: Text.WrapAnywhere
+              elide: Text.ElideRight
+              verticalAlignment: Text.AlignTop
             }
+
+            Image {
+              visible: parent.activeRow && parent.activeRow.previewImage
+              anchors.fill: parent
+              anchors.leftMargin: root.contentMargin
+              anchors.rightMargin: 0
+              anchors.topMargin: 0
+              anchors.bottomMargin: 0
+              source: parent.activeRow ? parent.activeRow.previewImage : ""
+              fillMode: Image.PreserveAspectFit
+              verticalAlignment: Image.AlignTop
+              asynchronous: true
+              smooth: true
+            }
+          }
+        }
+
+        Column {
+          anchors.centerIn: parent
+          spacing: Style.space(8)
+          visible: displayModel.count === 0
+
+          Text {
+            text: "󰅌"
+            color: root.selectedText
+            opacity: 0.8
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.displayLarge
+            horizontalAlignment: Text.AlignHCenter
+            width: parent.width
+          }
+
+          Text {
+            text: root.history.length === 0 ? "Clipboard is empty" : "No matches for “" + root.filterText + "”"
+            color: root.foreground
+            opacity: 0.7
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.title
+            horizontalAlignment: Text.AlignHCenter
+            width: parent.width
           }
         }
       }

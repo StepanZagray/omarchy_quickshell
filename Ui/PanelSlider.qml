@@ -28,6 +28,16 @@ Item {
     readonly property real progress: Math.max(0, Math.min(1, (liveValue - minimum) / range))
     readonly property real sliderImplicitHeight: Math.max(Style.space(22), knobSize + Style.spacing.md)
     readonly property bool _trackHot: mouseArea.containsMouse || root.dragging
+    // After a drag the knob holds the released value until the bound `value`
+    // catches up with it. Backends echo asynchronously (PipeWire, brightnessctl,
+    // a D-Bus round trip), and resetting to `value` on release snapped the knob
+    // back to the stale pre-release value for a frame or two — or to a late
+    // echo of an intermediate drag position. `releaseHoldMs` bounds the wait
+    // for a backend that clamps or never answers.
+    property int releaseHoldMs: 600
+    property bool _holdingRelease: false
+    property real _heldValue: 0
+    readonly property real _echoTolerance: integer ? 0.5 : Math.max(0.0001, step * 0.5)
 
     signal moved(real value)
     signal released(real value)
@@ -52,6 +62,8 @@ Item {
     }
 
     function _beginDrag(x) {
+        _holdingRelease = false
+        releaseHold.stop()
         dragging = true
         _moveFromX(x)
     }
@@ -59,14 +71,44 @@ Item {
     function _endDrag() {
         dragging = false
         released(liveValue)
+        if (Math.abs(value - liveValue) <= _echoTolerance) {
+            _holdingRelease = false
+            releaseHold.stop()
+            liveValue = value
+            return
+        }
+        _heldValue = liveValue
+        _holdingRelease = true
+        releaseHold.restart()
+    }
+
+    function _settleRelease() {
+        _holdingRelease = false
+        releaseHold.stop()
         liveValue = value
     }
 
     implicitWidth: Style.space(200)
     implicitHeight: sliderImplicitHeight
     onValueChanged: {
-        if (!dragging)
-            liveValue = value
+        if (dragging)
+            return
+        if (_holdingRelease) {
+            // Ignore stale echoes of earlier drag positions; take the bound
+            // value once it reports what was released.
+            if (Math.abs(value - _heldValue) <= _echoTolerance)
+                _settleRelease()
+            return
+        }
+        liveValue = value
+    }
+
+    Timer {
+        id: releaseHold
+
+        interval: root.releaseHoldMs
+        repeat: false
+        onTriggered: root._settleRelease()
     }
 
     Rectangle {
@@ -179,6 +221,8 @@ Item {
             if (root.integer)
                 next = Math.round(next)
 
+            root._holdingRelease = false
+            releaseHold.stop()
             root.liveValue = next
             root.moved(next)
             root.released(next)

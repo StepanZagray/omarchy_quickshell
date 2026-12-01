@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Commons
 import "PanelResolution.js" as PanelResolution
 import "PanelTiming.js" as PanelTiming
 
@@ -14,7 +15,7 @@ import "PanelTiming.js" as PanelTiming
 Item {
     id: transition
 
-    property int duration: 200
+    property int duration: Style.animationDuration
     property real closeDurationFactor: 1
     // Omni-strength content treatment. Frame-attached hosts still skip the
     // open delay so pocket and glyphs share one beat.

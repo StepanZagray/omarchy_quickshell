@@ -19,7 +19,7 @@ ShellRoot {
     property bool barHidden: false
     property int stage: 0
     property int failures: 0
-    readonly property bool captureFullscreen: Quickshell.env("DESIGN_LAB_VARIANT") === "fullscreen"
+    readonly property bool captureFullscreen: Quickshell.env("FIXTURE_VARIANT") === "fullscreen"
     readonly property int barInset: Style.bar.sizeHorizontal
     readonly property int frameCornerRadius: Style.frameCornerRadius
     readonly property real contentCornerPower: 4

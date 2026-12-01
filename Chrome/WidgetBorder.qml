@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Window
-import "../fx/Squircle.js" as Squircle
+import qs.fx
 
 // Shared outline for every frame-attached panel. Calendar, media, power, and
 // OSD all use the same sampled n=4 superellipse, vector stroke, and rail fades;

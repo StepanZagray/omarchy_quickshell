@@ -70,7 +70,7 @@ Item {
   readonly property color background: Color.background
   readonly property color accent: Color.accent
   readonly property color urgent: Color.urgent
-  readonly property string fontFamily: "monospace"
+  readonly property string fontFamily: Style.font.family
 
   // Fake `bar` for components that take a whole bar object (e.g. Slider).
   readonly property var fakeBar: QtObject {
@@ -102,35 +102,24 @@ Item {
   property int selectedIndex: 0
 
   // Demo state mutated by interaction.
-  property string choiceDemoValue: "top"
-  property bool toggleDemoOn: true
-  property bool toggleSquareOn: false
   property bool switchDemoOn: true
   property bool switchBusyOn: false
-  property string dropdownDemoValue: "Clock"
-  property string searchableDemoValue: ""
-  property int numberDemoValue: 15
 
   readonly property var visibleSections: [
-    "cursor-surface", "button", "button-group", "panel-action-button",
-    "panel-tool-tip", "slider", "text-field", "number-field",
-    "toggle", "toggle-switch", "dropdown", "searchable-dropdown", "composed"
+    "cursor-surface", "button", "panel-action-button",
+    "panel-tool-tip", "slider", "text-field",
+    "toggle-switch", "composed"
   ]
 
   function sectionCount(section) {
     switch (section) {
       case "cursor-surface":      return 3
       case "button":              return 5
-      case "button-group":        return 4
       case "panel-action-button": return 4
       case "panel-tool-tip":      return 1
       case "slider":              return 1
       case "text-field":          return 2
-      case "number-field":        return 1
-      case "toggle":              return 2
       case "toggle-switch":       return 2
-      case "dropdown":            return 1
-      case "searchable-dropdown": return 1
       case "composed":            return 2
     }
     return 0
@@ -140,7 +129,6 @@ Item {
   // buttons) — j/k jumps to the next/prev section, h/l walks within the row.
   function sectionIsHorizontal(section) {
     return section === "button"
-      || section === "button-group"
       || section === "panel-action-button"
       || section === "toggle-switch"
   }
@@ -222,37 +210,14 @@ Item {
   }
 
   function activateCursor() {
-    if (focusSection === "button-group") {
-      var opts = ["top", "right", "bottom", "left"]
-      if (selectedIndex >= 0 && selectedIndex < opts.length)
-        root.choiceDemoValue = opts[selectedIndex]
-      return
-    }
-    if (focusSection === "toggle") {
-      if (selectedIndex === 0) root.toggleDemoOn = !root.toggleDemoOn
-      else root.toggleSquareOn = !root.toggleSquareOn
-      return
-    }
     if (focusSection === "toggle-switch") {
       // The busy switch swallows activation the same way it swallows clicks.
       if (selectedIndex === 0) root.switchDemoOn = !root.switchDemoOn
       return
     }
-    if (focusSection === "dropdown") {
-      demoDropdown.toggle()
-      return
-    }
-    if (focusSection === "searchable-dropdown") {
-      demoSearchableDropdown.toggle()
-      return
-    }
     if (focusSection === "text-field") {
       if (selectedIndex === 0) demoTextField.forceActiveFocus()
       else demoPasswordField.forceActiveFocus()
-      return
-    }
-    if (focusSection === "number-field") {
-      numberDemo.field.forceActiveFocus()
       return
     }
     // pill / panel-action-button / cursor-surface / composed: nothing to
@@ -337,14 +302,12 @@ Item {
       // so it USES the standard. j/k walks cursor targets across sections,
       // h/l acts locally (rows + slider adjust), Enter activates the
       // current target, Esc closes. The catcher suspends itself while a
-      // dropdown panel or text field owns keyboard input, so typing into
-      // the embedded controls doesn't double-drive the panel cursor.
+      // text field owns keyboard input, so typing into the embedded
+      // controls doesn't double-drive the panel cursor.
       PanelKeyCatcher {
         id: keyCatcher
         anchors.fill: parent
-        blocked: demoDropdown.panelOpen
-          || demoSearchableDropdown.panelOpen
-          || demoTextField.activeFocus
+        blocked: demoTextField.activeFocus
           || demoPasswordField.activeFocus
         onMoveRequested: function(dx, dy) {
           if (dy !== 0) root.moveCursor(dy)
@@ -439,7 +402,7 @@ Item {
                   color: Style.tertiaryText(root.foreground)
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.bodySmall
-                  text: "Panels + editors. Dropdown / SearchableDropdown expose panelOpen plus open() / close() / toggle(); inline TextField uses activeFocus. While any of those own the keys, set PanelKeyCatcher.blocked so the panel's cursor model freezes and the active widget handles input."
+                  text: "Editors. A widget that takes the keyboard for itself reports it — inline TextField uses activeFocus. While it owns the keys, set PanelKeyCatcher.blocked so the panel's cursor model freezes and the active widget handles input."
                 }
                 Text {
                   width: parent.width
@@ -1029,59 +992,6 @@ Item {
             }
           }
 
-          // ---- ButtonGroup -------------------------------------------------
-          Column {
-            id: buttonGroupSection
-            width: parent.width
-            spacing: Style.space(8)
-            readonly property bool focused: root.focusSection === "button-group"
-            onFocusedChanged: if (focused) root.ensureCursorVisible(this)
-
-            Text {
-              text: "ButtonGroup"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-            }
-            Text {
-              text: "Mutually-exclusive row of Buttons. Each chip uses Button's bordered chrome; selected and cursor states come from the same shared Style tokens as every other control. Click to pick or press h/l + Enter."
-              color: Style.tertiaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-            }
-
-            BorderSurface {
-              width: parent.width
-              implicitHeight: choiceRow.implicitHeight + Style.spacing.rowPaddingX * 2
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
-              radius: Style.cornerRadius
-              borderSpec: Border.flat(Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10), 1)
-
-              ButtonGroup {
-                id: choiceRow
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Style.space(14)
-                options: ["top", "right", "bottom", "left"]
-                value: root.choiceDemoValue
-                cursorIndex: root.focusSection === "button-group" ? root.selectedIndex : -1
-                onChanged: function(v) {
-                  root.focusSection = "button-group"
-                  root.choiceDemoValue = v
-                }
-                onHovered: function(index, isHovered) {
-                  if (isHovered) {
-                    root.focusSection = "button-group"
-                    root.selectedIndex = index
-                  }
-                }
-              }
-            }
-          }
-
           // ---- PanelActionButton -------------------------------------------
           Column {
             width: parent.width
@@ -1395,117 +1305,6 @@ Item {
             }
           }
 
-          // ---- NumberField ---------------------------------------------------
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              text: "NumberField"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-            }
-            Text {
-              text: "Labeled spin box for integer settings. Up/down arrows step the value; the field accepts typed input. Pair with `from`/`to`/`stepSize` to constrain range."
-              color: Style.tertiaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-            }
-
-            BorderSurface {
-              width: parent.width
-              implicitHeight: numberDemo.implicitHeight + Style.spacing.rowPaddingX * 2
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
-              borderSpec: Border.flat(Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12), 1)
-              radius: Style.cornerRadius
-
-              NumberField {
-                id: numberDemo
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Style.space(12)
-                label: "Auto-refresh interval (minutes)"
-                from: 1
-                to: 1440
-                value: root.numberDemoValue
-                foreground: root.foreground
-                accent: root.accent
-                fontFamily: root.fontFamily
-                hasCursor: root.focusSection === "number-field" && root.selectedIndex === 0
-                onModified: function(v) { root.numberDemoValue = v }
-                onHovered: function(on) {
-                  if (on) { root.focusSection = "number-field"; root.selectedIndex = 0 }
-                }
-                onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(this)
-              }
-            }
-          }
-
-          // ---- Toggle --------------------------------------------------------
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              text: "Toggle"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-            }
-            Text {
-              text: "Title + description + switch. Click anywhere on the row to flip; caller updates `checked` in response. Uses the same normal / hover-cursor / focus tokens as Button and the checked switch track uses selected tokens."
-              color: Style.tertiaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-            }
-
-            Toggle {
-              width: parent.width
-              label: "Transparent bar"
-              description: "Hide the bar background so the wallpaper shows through."
-              foreground: root.foreground
-              accent: root.accent
-              fontFamily: root.fontFamily
-              checked: root.toggleDemoOn
-              hasCursor: root.focusSection === "toggle" && root.selectedIndex === 0
-              onHovered: function(h) {
-                if (h) { root.focusSection = "toggle"; root.selectedIndex = 0 }
-              }
-              onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(this)
-              onClicked: {
-                root.focusSection = "toggle"; root.selectedIndex = 0
-                root.toggleDemoOn = !root.toggleDemoOn
-              }
-            }
-
-            Toggle {
-              width: parent.width
-              label: "Square switch (forced)"
-              description: "`rounded: false` overrides the theme auto-detect so the switch reads square even when corners are round. Set `rounded: Style.cornerRadius > 0` (the default) to follow the theme."
-              foreground: root.foreground
-              accent: root.accent
-              fontFamily: root.fontFamily
-              rounded: false
-              checked: root.toggleSquareOn
-              hasCursor: root.focusSection === "toggle" && root.selectedIndex === 1
-              onHovered: function(h) {
-                if (h) { root.focusSection = "toggle"; root.selectedIndex = 1 }
-              }
-              onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(this)
-              onClicked: {
-                root.focusSection = "toggle"; root.selectedIndex = 1
-                root.toggleSquareOn = !root.toggleSquareOn
-              }
-            }
-          }
-
           // ---- ToggleSwitch --------------------------------------------------
           Column {
             width: parent.width
@@ -1519,7 +1318,7 @@ Item {
               font.bold: true
             }
             Text {
-              text: "The bare switch Toggle puts at the end of its row, for places with no room for a labeled row — a panel hero's trailingControl, for instance. Caller owns `checked` and flips it on `toggled()`. Set `busy` while an operation is in flight to swallow further clicks without disturbing hover or tooltips; services that track a desired state optimistically get an instant knob throw because `checked` is already the optimistic value."
+              text: "A bare on/off switch for the end of a row — a panel hero's trailingControl, for instance. Caller owns `checked` and flips it on `toggled()`. Set `busy` while an operation is in flight to swallow further clicks without disturbing hover or tooltips; services that track a desired state optimistically get an instant knob throw because `checked` is already the optimistic value."
               color: Style.tertiaryText(root.foreground)
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -1566,132 +1365,6 @@ Item {
               font.pixelSize: Style.font.caption
               width: parent.width
               wrapMode: Text.WordWrap
-            }
-          }
-
-          // ---- Dropdown -----------------------------------------------------
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              text: "Dropdown"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-            }
-            Text {
-              text: "Themed single-select with a panel-styled panel. Tab to focus the trigger, Enter/Space opens, j/k or arrows walk options, Enter selects. Options can be plain strings or { value, label } objects."
-              color: Style.tertiaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-            }
-
-            BorderSurface {
-              width: parent.width
-              implicitHeight: ddCol.implicitHeight + Style.spacing.rowPaddingX * 2
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
-              radius: Style.cornerRadius
-              borderSpec: Border.flat(Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10), 1)
-
-              Column {
-                id: ddCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Style.space(14)
-                anchors.rightMargin: Style.space(14)
-                spacing: Style.space(6)
-
-                Dropdown {
-                  id: demoDropdown
-                  width: Style.spacing.dropdownWidth
-                  label: "Center anchor"
-                  fontFamily: root.fontFamily
-                  options: ["omarchy.clock", "omarchy.weather", "omarchy.power"]
-                  value: root.dropdownDemoValue
-                  hasCursor: root.focusSection === "dropdown" && root.selectedIndex === 0
-                  onHovered: function(h) {
-                    if (h) { root.focusSection = "dropdown"; root.selectedIndex = 0 }
-                  }
-                  onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(this)
-                  onChanged: function(v) { root.dropdownDemoValue = v }
-                }
-              }
-            }
-          }
-
-          // ---- SearchableDropdown -------------------------------------------
-          Column {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              text: "SearchableDropdown"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-            }
-            Text {
-              text: "Dropdown with an embedded filter input. Type to narrow the list, Down to jump from the search to the first match, Enter to select. Use this for long option lists where plain scrolling is friction."
-              color: Style.tertiaryText(root.foreground)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              width: parent.width
-              wrapMode: Text.WordWrap
-            }
-
-            BorderSurface {
-              width: parent.width
-              implicitHeight: sddCol.implicitHeight + Style.spacing.rowPaddingX * 2
-              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04)
-              radius: Style.cornerRadius
-              borderSpec: Border.flat(Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10), 1)
-
-              Column {
-                id: sddCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Style.space(14)
-                anchors.rightMargin: Style.space(14)
-                spacing: Style.space(6)
-
-                SearchableDropdown {
-                  id: demoSearchableDropdown
-                  width: Style.spacing.searchableDropdownWidth
-                  label: "Add widget"
-                  fontFamily: root.fontFamily
-                  placeholderText: "Search widgets..."
-                  hasCursor: root.focusSection === "searchable-dropdown" && root.selectedIndex === 0
-                  onHovered: function(h) {
-                    if (h) { root.focusSection = "searchable-dropdown"; root.selectedIndex = 0 }
-                  }
-                  onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(this)
-                  options: [
-                    { value: "Clock", label: "Clock", description: "Time + date display" },
-                    { value: "Weather", label: "Weather", description: "Local conditions and forecast" },
-                    { value: "omarchy.power", label: "Power", description: "Charge level + power profile" },
-                    { value: "audio", label: "Audio", description: "Output sink + volume" },
-                    { value: "network", label: "Network", description: "Wi-Fi + ethernet status" },
-                    { value: "bluetooth", label: "Bluetooth", description: "Paired and nearby devices" },
-                    { value: "monitor", label: "Monitor", description: "Brightness + scale" },
-                    { value: "Media", label: "Media", description: "Now-playing + transport" },
-                    { value: "Workspaces", label: "Workspaces", description: "Hyprland workspace pills" },
-                    { value: "system-tray", label: "System tray", description: "StatusNotifierItem icons" },
-                    { value: "omarchy-menu", label: "Omarchy menu", description: "Launcher / system menu" },
-                    { value: "power-profiles", label: "Power profiles", description: "Performance / balanced / saver" },
-                    { value: "hardware", label: "Hardware", description: "CPU, GPU, mem utilization" },
-                    { value: "notifications", label: "Notifications", description: "Recent notification history" }
-                  ]
-                  value: root.searchableDemoValue
-                  onChanged: function(v) { root.searchableDemoValue = v }
-                }
-              }
             }
           }
 

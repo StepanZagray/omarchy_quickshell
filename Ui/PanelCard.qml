@@ -1,4 +1,4 @@
-import "../fx"
+import qs.fx
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -54,7 +54,14 @@ PopupWindow {
     readonly property real availableCardHeight: screenH > 0 ? Math.max(120, screenH - ((bar && (bar.position === "top" || bar.position === "bottom")) ? barH : 0) - root.edgeInset * 2) : 0
     readonly property real verticalContentInset: paddingTop + paddingBottom + (frameAttached ? 0 : Border.top(borderSpec) + Border.bottom(borderSpec))
     readonly property var chromeShell: bar && bar.shell ? bar.shell : null
-    readonly property bool frameAttached: !!chromeShell && bar.position === "top"
+    // A fullscreen window owns the whole output, so Chrome/ShellVisual unmaps
+    // the desktop frame there. With no rail to cut into, a card that still
+    // called itself frame-attached would paint no border, no shadow and a
+    // transparent body, and would keep publishing a pocket nothing draws.
+    readonly property bool screenFullscreen: !!chromeShell
+        && typeof chromeShell.screenHasFullscreen === "function"
+        && chromeShell.screenHasFullscreen(root.panelScreen)
+    readonly property bool frameAttached: !!chromeShell && bar.position === "top" && !screenFullscreen
     readonly property real effectiveGap: frameAttached ? -1 : margin
     readonly property real frameLeftInset: frameAttached ? Math.max(0, chromeShell.chromeState.frameThickness - 2) : margin
     readonly property real frameRightInset: frameAttached ? chromeShell.chromeState.frameThickness + 2 : margin
@@ -77,9 +84,66 @@ PopupWindow {
     readonly property real cardOriginX: panelAnchor.rect.x + shadowSpill
     readonly property real cardOriginY: panelAnchor.rect.y + shadowSpill
     readonly property string chromeOwner: "panel:" + (owner && owner.moduleName ? owner.moduleName : String(coordinatorKey))
-    property rect lastContentRect: Qt.rect(0, 0, 0, 0)
-    property bool contentMorphQueued: false
+    // fx/BootGlitch reads `accent`, `ink` and `animationDuration` off its
+    // theme. Resolved here so a host without a chromeShell still loads.
+    readonly property QtObject glitchTheme: QtObject {
+        readonly property color accent: root.chromeShell ? root.chromeShell.chromeTheme.accent : Color.accent
+        readonly property color ink: Color.panels.text
+        readonly property int animationDuration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration
+    }
+    // The card's painted height. Content lays out at the target height at
+    // once; the card (and the frame pocket it publishes) eases to it while
+    // clipping the content, so rows never paint outside the panel first.
+    // The surface keeps the larger of the two sizes for the length of the beat.
+    readonly property int resizeDuration: chromeShell ? chromeShell.animationDuration : Style.animationDuration
+    readonly property bool resizeAnimated: open && contentTransition.phase > 0.999 && resizeDuration > 0
+    readonly property bool resizing: shownHeightAnimation.running
+    readonly property real surfaceContentHeight: Math.max(contentHeight, shownHeight)
+    property real shownHeight: contentHeight
+
+    Behavior on shownHeight {
+        enabled: root.resizeAnimated
+
+        NumberAnimation {
+            id: shownHeightAnimation
+
+            duration: root.resizeDuration
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onShownHeightChanged: publishChrome()
+
+    // Resize glitch (fx/ResizeGlitch, as Ui/KeyboardPanel, height-only): the
+    // geometry eases, and the strip a resize uncovers (or drops) constructs
+    // (or dissolves) in binary sections as the edge passes — the open beat's
+    // ContentGlitch at a quarter of its block size. Free-standing, the card's
+    // border and shadow drop for the beat; attached, Chrome/FrameBorder does
+    // the same for the pocket. Rects are card-local: the content holder rides
+    // the card's top, so on every bar edge the strip is at the bottom of the
+    // content and the sweep runs top → bottom.
+    readonly property bool resizeGlitchActive: resizeGlitch.active
+
+    // From the card as painted right now, so a retarget mid-beat starts from
+    // what is on screen. Width snaps on this card; only height morphs.
+    function beginResizeGlitch() {
+        if (resizeAnimated)
+            resizeGlitch.begin(Qt.rect(0, 0, contentWidth, card.height),
+                               Qt.rect(0, 0, contentWidth, contentHeight));
+    }
+
+    onContentHeightChanged: beginResizeGlitch()
+
     default property alias contentItem: contentHolder.children
+
+    // Detaching mid-card (a window went fullscreen while the popup was up)
+    // must drop the pocket, or the frame would come back carrying a stale one.
+    onFrameAttachedChanged: {
+        if (!frameAttached && chromeShell && chromeShell.chromeState)
+            chromeShell.chromeState.clear(chromeOwner);
+        else
+            publishChrome();
+    }
 
     function publishChrome() {
         if (!frameAttached || !chromeShell || !chromeShell.chromeState)
@@ -89,40 +153,7 @@ PopupWindow {
             chromeShell.chromeState.clear(chromeOwner);
             return ;
         }
-        chromeShell.chromeState.publish(chromeOwner, panelScreen.name, cardOriginX, cardOriginY, contentWidth, contentHeight, frameAttachLeft, frameAttachRight, frameAttachBottom);
-    }
-
-    function targetContentRect() {
-        const left = card.contentLeftInset + paddingLeft + joinRadius;
-        const top = card.contentTopInset + paddingTop;
-        const right = card.contentRightInset + paddingRight + joinRadius;
-        const bottom = card.contentBottomInset + paddingBottom;
-        return Qt.rect(cardOriginX + left, cardOriginY + top,
-                       Math.max(0, contentWidth - left - right),
-                       Math.max(0, contentHeight - top - bottom));
-    }
-
-    function queueContentMorph() {
-        if (contentMorphQueued)
-            return;
-
-        contentMorphQueued = true;
-        Qt.callLater(function() {
-            root.contentMorphQueued = false;
-            root.updateContentMorph();
-        });
-    }
-
-    function updateContentMorph() {
-        const next = targetContentRect();
-        const previous = lastContentRect.width > 0 && lastContentRect.height > 0
-            ? lastContentRect : next;
-        lastContentRect = next;
-        if (!open || contentTransition.phase < 0.999) {
-            contentMorph.stopAtTarget(next);
-            return;
-        }
-        contentMorph.retarget(previous, next);
+        chromeShell.chromeState.publish(chromeOwner, panelScreen.name, cardOriginX, cardOriginY + card.y - shadowSpill, contentWidth, shownHeight, frameAttachLeft, frameAttachRight, frameAttachBottom, resizing);
     }
 
     function fittedContentWidth(width, cap) {
@@ -159,26 +190,32 @@ PopupWindow {
     visible: open || contentTransition.phase > 0.001
     color: "transparent"
     implicitWidth: contentWidth + shadowSpill * 2
-    implicitHeight: contentHeight + shadowSpill * 2
+    implicitHeight: surfaceContentHeight + shadowSpill * 2
 
     // Keep the shadow ring click-through: without this the surface would eat
     // pointer events for `spill` px around every edge of the card.
     mask: Region {
         x: root.shadowSpill
-        y: root.shadowSpill
+        y: card.y
         width: root.contentWidth
-        height: root.contentHeight
+        height: root.shownHeight
     }
-    onContentWidthChanged: queueContentMorph()
-    onContentHeightChanged: queueContentMorph()
     onOpenChanged: {
-        const targetRect = targetContentRect();
-        lastContentRect = targetRect;
-        contentMorph.stopAtTarget(targetRect);
+        // Never keep resizing through a close: the pocket keeps the last
+        // published size, so the card freezes there and reopens settled.
+        shownHeightAnimation.stop();
+        resizeGlitch.stop();
         if (open)
-            contentTransition.open(contentTransition.phase < 0.001);
+            shownHeight = Qt.binding(function() { return root.contentHeight; });
         else
+            shownHeight = card.height;
+        if (open) {
+            contentTransition.open(contentTransition.phase < 0.001);
+            bodyGlitch.open(true);
+        } else {
             contentTransition.close();
+            bodyGlitch.close();
+        }
         if (open) {
             // PopupWindow anchoring settles asynchronously. Publish the new
             // rectangle before asking the bar to close the previous owner so
@@ -197,10 +234,15 @@ PopupWindow {
                 bar.releasePopout(coordinatorKey);
         }
     }
+    // A panel torn down while published (plugin reload, bar rebuild, output
+    // replug) must take its pocket with it; per-owner entries never expire.
+    Component.onDestruction: {
+        if (chromeShell && chromeShell.chromeState)
+            chromeShell.chromeState.clear(chromeOwner);
+    }
     Component.onCompleted: {
         contentTransition.stopAt(root.open ? 1 : 0);
-        lastContentRect = targetContentRect();
-        contentMorph.stopAtTarget(lastContentRect);
+        bodyGlitch.stopAt(root.open ? 1 : 0);
     }
 
     // Outside-click dismissal via Hyprland's focus grab. While `active`, input
@@ -230,7 +272,9 @@ PopupWindow {
             // The card, not the surface: the surface carries `shadowSpill` of
             // transparent margin that must not enter placement or clamping.
             var panelWidth = root.contentWidth;
-            var panelHeight = root.contentHeight;
+            // Placement runs on the surface's card slot; mid-shrink that is
+            // still the larger, pre-resize height.
+            var panelHeight = root.surfaceContentHeight;
             var localX = target.width / 2 - panelWidth / 2;
             var localY = target.height + root.effectiveGap;
             if (root.bar.position === "bottom") {
@@ -262,7 +306,6 @@ PopupWindow {
                 panelAnchor.rect.x = Math.round(cx) - root.shadowSpill;
                 panelAnchor.rect.y = Math.round(cy) - root.shadowSpill;
                 Qt.callLater(root.publishChrome);
-                root.queueContentMorph();
                 return ;
             }
             var point = window.contentItem.mapFromItem(target, localX, localY);
@@ -279,128 +322,150 @@ PopupWindow {
             panelAnchor.rect.x = Math.round(point.x) - root.shadowSpill;
             panelAnchor.rect.y = Math.round(point.y) - root.shadowSpill;
             Qt.callLater(root.publishChrome);
-            root.queueContentMorph();
         }
+    }
+
+    // Free-standing, this card is the surface that owns its own background, so
+    // the background is part of what constructs — the arrangement the launcher
+    // card uses (plugins/menu/Menu.qml): the whole surface is layered through
+    // ContentGlitch, the shadow moves out to a sibling because a layer clips
+    // children to item bounds, a BootGlitch overlay rides along, and the open
+    // lead-in drops to the launcher's short one. Attached, none of that
+    // applies: the pocket Chrome/FrameBorder carves IS the background and
+    // FrameBorder constructs it, so only the glyphs need a pass and they wait
+    // half a duration for the pocket to finish.
+    CardShadow {
+        id: cardShadow
+
+        anchors.fill: card
+        radius: card.radius
+        inset: card.paintInset
+        open: root.open
+        active: !root.frameAttached
     }
 
     BorderSurface {
         id: card
 
         x: root.shadowSpill
-        y: root.shadowSpill
+        // A bottom bar's card hangs from the bottom of its slot, so it grows
+        // and shrinks toward the bar like every other edge.
+        y: root.shadowSpill + (root.bar && root.bar.position === "bottom"
+            ? root.surfaceContentHeight - root.shownHeight : 0)
         width: root.contentWidth
-        height: root.contentHeight
-        color: root.frameAttached ? "transparent" : Color.panels.background
+        height: root.shownHeight
+        clip: root.resizing || !root.open
+        color: root.frameAttached ? "transparent" : Color.panels.detachedBackground
         borderSpec: root.frameAttached ? Border.none() : root.borderSpec
+        borderShown: !resizeGlitch.chromeHidden
         // Frame-attached, Chrome/WidgetBorder casts this as part of the frame
-        // silhouette; free-standing, it casts its own into the spill ring the
-        // surface was grown by above.
-        shadow: !root.frameAttached
-        chromeOpen: root.open
+        // silhouette; free-standing it casts its own into the spill ring the
+        // surface was grown by above — as the sibling above, not through
+        // BorderSurface.shadow, which sits inside the construction layer.
+        shadow: false
         padding: 0
         radius: root.chromeShell ? root.chromeShell.frameCornerRadius : Style.frameCornerRadius
-        opacity: 1
+        layer.enabled: !root.frameAttached && contentTransition.layerRequired
+        layer.smooth: false
+
+        layer.effect: ContentGlitch {
+            sectionReveal: true
+            // Free-standing surfaces construct centre-out; there is no rail for
+            // the sections to travel away from.
+            sectionDirectional: false
+            progress: contentTransition.progress
+            quality: contentTransition.quality
+            resolutionPixels: contentTransition.resolutionPixels
+            direction: Qt.vector2d(0, 1)
+            seed: contentTransition.seed
+            splitStrength: contentTransition.splitStrength
+            splitPixels: contentTransition.splitPixels
+            corner: root.chromeShell ? root.chromeShell.frameCornerRadius : Style.frameCornerRadius
+            cornerPower: root.chromeShell ? root.chromeShell.contentCornerPower : 4
+            accent: root.chromeShell ? root.chromeShell.chromeTheme.accent : Color.accent
+        }
+
+        // The lit-cell overlay FrameBorder runs inside an attached pocket,
+        // which a free-standing card hosts itself (fx/BootGlitch: "free-
+        // standing ones draw both in CardWindow").
+        BootGlitch {
+            id: bodyGlitch
+
+            anchors.fill: parent
+            visible: !root.frameAttached
+            theme: root.glitchTheme
+            // The raised profile Chrome/FrameBorder gives the pocket: a flat
+            // fill cannot reveal source displacement on its own.
+            strength: 0.52
+            density: 0.24
+            split: 0.88
+            corner: card.radius
+            cornerPower: root.chromeShell ? root.chromeShell.contentCornerPower : 4
+            openDuration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration
+            resolutionPixels: contentTransition.resolutionPixels
+        }
 
         Item {
             id: contentHolder
 
-            anchors.fill: parent
-            anchors.topMargin: card.contentTopInset + root.paddingTop
-            anchors.rightMargin: card.contentRightInset + root.paddingRight + root.joinRadius
-            anchors.bottomMargin: card.contentBottomInset + root.paddingBottom
-            anchors.leftMargin: card.contentLeftInset + root.paddingLeft + root.joinRadius
+            // Sized from the target height, not the animated card, so the
+            // content never relayouts on every frame of a resize.
+            x: card.contentLeftInset + root.paddingLeft + root.joinRadius
+            y: card.contentTopInset + root.paddingTop
+            width: Math.max(0, root.contentWidth - x - card.contentRightInset - root.paddingRight - root.joinRadius)
+            height: Math.max(0, root.contentHeight - y - card.contentBottomInset - root.paddingBottom)
             visible: contentTransition.contentVisible
-            layer.enabled: contentTransition.layerRequired || contentMorph.active
+            // Only a growing resize glitches the live content; a shrink leaves
+            // it untouched so fx/ResizeGlitch's snapshot keeps reading the item itself
+            // (toggling a layer on swaps the snapshot onto the live layer).
+            // Free-standing, the resize glitch is this content-only pass: a
+            // resize waits for the open beat to settle, so the card-level
+            // layer above is off for its whole length and the body, border
+            // and silhouette stay native.
+            layer.enabled: (root.frameAttached && contentTransition.layerRequired) || resizeGlitch.growing
             layer.smooth: false
 
             layer.effect: ContentGlitch {
                 sectionReveal: true
                 // Frame pockets retain their top-origin sweep; free-standing
-                // cards construct from their true surface centre.
-                sectionDirectional: root.frameAttached
-                progress: contentMorph.active ? contentMorph.progress : contentTransition.progress
-                quality: contentMorph.active ? contentMorph.quality : contentTransition.quality
-                resolutionPixels: contentMorph.active ? contentMorph.resolutionPixels : contentTransition.resolutionPixels
-                direction: Qt.vector2d(0, 1)
-                seed: contentMorph.active ? contentMorph.seed : contentTransition.seed
+                // cards construct from their true surface centre. A resize
+                // glitch always sweeps toward the edge it uncovers.
+                sectionDirectional: root.frameAttached || resizeGlitch.growing
+                progress: resizeGlitch.growing ? resizeGlitch.progress : contentTransition.progress
+                quality: contentTransition.quality
+                resolutionPixels: contentTransition.resolutionPixels
+                direction: resizeGlitch.growing ? resizeGlitch.direction : Qt.vector2d(0, 1)
+                seed: resizeGlitch.growing ? resizeGlitch.seed : contentTransition.seed
+                morphMaskEnabled: resizeGlitch.growing
+                // Holder-local pixels to card-local coordinates.
+                morphOrigin: Qt.vector2d(contentHolder.x, contentHolder.y)
+                morphFromRect: resizeGlitch.fromVector
+                morphToRect: resizeGlitch.toVector
+                morphEffectRect: resizeGlitch.effectVector
+                morphPixelScale: resizeGlitch.pixelScale
                 splitStrength: contentTransition.splitStrength
                 splitPixels: contentTransition.splitPixels
-                corner: root.frameAttached ? 0 : (root.chromeShell ? root.chromeShell.contentCornerRadius : Style.contentCornerRadius)
+                // The card clips the content while it resizes; a content
+                // squircle here would shave the holder's corners mid-beat.
+                corner: root.frameAttached ? 0 : (resizeGlitch.growing ? 0 : (root.chromeShell ? root.chromeShell.contentCornerRadius : Style.contentCornerRadius))
                 cornerPower: root.chromeShell ? root.chromeShell.contentCornerPower : 4
                 accent: root.chromeShell ? root.chromeShell.chromeTheme.accent : Color.accent
-                morphMaskEnabled: contentMorph.active
-                morphOrigin: Qt.vector2d(root.cardOriginX + contentHolder.x,
-                                         root.cardOriginY + contentHolder.y)
-                morphFromRect: Qt.vector4d(contentMorph.fromRect.x,
-                                           contentMorph.fromRect.y,
-                                           contentMorph.fromRect.width,
-                                           contentMorph.fromRect.height)
-                morphToRect: Qt.vector4d(contentMorph.toRect.x,
-                                         contentMorph.toRect.y,
-                                         contentMorph.toRect.width,
-                                         contentMorph.toRect.height)
-                morphEffectRect: Qt.vector4d(contentMorph.effectRect.x,
-                                             contentMorph.effectRect.y,
-                                             contentMorph.effectRect.width,
-                                             contentMorph.effectRect.height)
-                morphInset: contentMorph.inset
-                morphOutset: contentMorph.outset
             }
 
         }
 
-        ShaderEffectSource {
-            id: previousContentSource
+        // Times the content to the moving edge: a grow constructs the strip
+        // it uncovers (through the holder's layer above), a shrink dissolves
+        // the rows it drops (drawn here, over the live content).
+        ResizeGlitch {
+            id: resizeGlitch
 
-            sourceItem: contentHolder
-            live: !contentMorph.active
-            recursive: true
-            hideSource: false
-            visible: false
-            sourceRect: Qt.rect(0, 0,
-                                Math.max(1, contentMorph.fromRect.width),
-                                Math.max(1, contentMorph.fromRect.height))
-            textureSize: Qt.size(Math.max(1, Math.ceil(contentMorph.fromRect.width)),
-                                 Math.max(1, Math.ceil(contentMorph.fromRect.height)))
-        }
-
-        ContentGlitch {
-            x: contentMorph.fromRect.x - root.cardOriginX
-            y: contentMorph.fromRect.y - root.cardOriginY
-            width: contentMorph.fromRect.width
-            height: contentMorph.fromRect.height
-            visible: contentMorph.active && contentMorph.hasRemoval
-            source: previousContentSource
-            sectionReveal: true
-            sectionDirectional: root.frameAttached
-            progress: contentMorph.progress
-            quality: contentMorph.quality
-            resolutionPixels: contentMorph.resolutionPixels
-            direction: Qt.vector2d(0, 1)
-            seed: contentMorph.seed
-            splitStrength: contentTransition.splitStrength
-            splitPixels: contentTransition.splitPixels
-            corner: root.frameAttached ? 0 : (root.chromeShell ? root.chromeShell.contentCornerRadius : Style.contentCornerRadius)
-            cornerPower: root.chromeShell ? root.chromeShell.contentCornerPower : 4
+            content: contentHolder
+            contentOrigin: Qt.point(contentHolder.x, contentHolder.y)
+            paintedSize: Qt.size(root.contentWidth, root.shownHeight)
+            duration: root.resizeDuration
+            shadow: root.frameAttached ? null : cardShadow
             accent: root.chromeShell ? root.chromeShell.chromeTheme.accent : Color.accent
-            morphMaskEnabled: true
-            morphDiscardStable: true
-            morphOrigin: Qt.vector2d(contentMorph.fromRect.x,
-                                     contentMorph.fromRect.y)
-            morphFromRect: Qt.vector4d(contentMorph.fromRect.x,
-                                       contentMorph.fromRect.y,
-                                       contentMorph.fromRect.width,
-                                       contentMorph.fromRect.height)
-            morphToRect: Qt.vector4d(contentMorph.toRect.x,
-                                     contentMorph.toRect.y,
-                                     contentMorph.toRect.width,
-                                     contentMorph.toRect.height)
-            morphEffectRect: Qt.vector4d(contentMorph.effectRect.x,
-                                         contentMorph.effectRect.y,
-                                         contentMorph.effectRect.width,
-                                         contentMorph.effectRect.height)
-            morphInset: contentMorph.inset
-            morphOutset: contentMorph.outset
         }
 
         HoverHandler {
@@ -413,13 +478,14 @@ PopupWindow {
         id: contentTransition
 
         duration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration
+        // The default half-duration wait is the frame's: glyphs hold back until
+        // FrameBorder has carved the pocket they appear inside. Free-standing
+        // there is no pocket to wait for, and the wait reads as the card's body
+        // appearing whole and then sitting empty — so take the launcher's much
+        // shorter lead-in (fx/PanelGlitchTransition.openDelayFactor).
+        delayFactor: root.frameAttached ? 0.5 : 0.1
         onClosed: root.publishChrome()
     }
 
-    PanelMorphTransition {
-        id: contentMorph
-
-        duration: root.chromeShell ? root.chromeShell.animationDuration : Style.animationDuration
-    }
 
 }

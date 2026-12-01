@@ -1,6 +1,6 @@
 import QtQuick
 import qs.Commons
-import "../fx"
+import qs.fx
 
 // Squircle surface with Omarchy border specs. The fourth-power superellipse is
 // shared with the desktop frame, panel pockets, launcher, and media artwork.
@@ -35,6 +35,10 @@ Item {
   // with their window; bind it to the panel's open state on ones that
   // construct.
   property bool chromeOpen: true
+  // Hides the stroke without touching its width, so insets and the shadow's
+  // contact edge stay put. A resizing card drops border and shadow together
+  // (fx/ResizeGlitch.chromeHidden), as the frame pocket does.
+  property bool borderShown: true
 
   readonly property real borderTop: Border.top(borderSpec)
   readonly property real borderRight: Border.right(borderSpec)
@@ -72,7 +76,8 @@ Item {
   SquircleSurface {
     id: fill
 
-    readonly property color strokeColor: Border.color(root.borderSpec)
+    // Binary, never ramped: shown at full spec alpha or not at all.
+    readonly property color strokeColor: root.borderShown ? Border.color(root.borderSpec) : "transparent"
 
     anchors.fill: parent
     color: root.color
@@ -89,6 +94,7 @@ Item {
   Loader {
     anchors.fill: parent
     active: root.usesOverlayBorder
+    visible: root.borderShown
 
     sourceComponent: BorderOverlay {
       anchors.fill: parent

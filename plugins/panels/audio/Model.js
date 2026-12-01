@@ -58,6 +58,38 @@ function listSnapshot(list) {
   return list && list.slice ? list.slice() : []
 }
 
+// Plan the minimal remove/insert/move edits that turn a keyed list model's
+// current order (oldKeys) into newKeys. Applying the ops in order to a
+// ListModel keeps every surviving row's delegate alive -- a reorder becomes
+// a move instead of a destroy-and-recreate of the whole list. Semantics
+// match ListModel.remove(index), insert(index, ...) and move(from, to, 1).
+function planListSync(oldKeys, newKeys) {
+  var cur = (oldKeys || []).slice()
+  var next = newKeys || []
+  var ops = []
+  var want = {}
+  for (var w = 0; w < next.length; w++) want[next[w]] = true
+  for (var i = cur.length - 1; i >= 0; i--) {
+    if (want[cur[i]]) continue
+    ops.push({ op: "remove", index: i })
+    cur.splice(i, 1)
+  }
+  for (var j = 0; j < next.length; j++) {
+    var at = cur.indexOf(next[j], j)
+    if (at < 0) {
+      ops.push({ op: "insert", index: j, key: next[j] })
+      cur.splice(j, 0, next[j])
+    } else if (at !== j) {
+      ops.push({ op: "move", from: at, to: j })
+      cur.splice(at, 1)
+      cur.splice(j, 0, next[j])
+    }
+  }
+  // Anything left past the new length is a duplicate key the plan skipped.
+  for (var k = cur.length - 1; k >= next.length; k--) ops.push({ op: "remove", index: k })
+  return ops
+}
+
 function outputVolumeName(volume, muted) {
   if (muted) return "Muted"
   var p = Math.round(volume * 100)
@@ -275,6 +307,7 @@ if (typeof module !== "undefined") {
     isAudioSource: isAudioSource,
     sourceTrackCandidates: sourceTrackCandidates,
     listSnapshot: listSnapshot,
+    planListSync: planListSync,
     outputVolumeName: outputVolumeName,
     parseSinkAvailability: parseSinkAvailability,
     friendlyDeviceLabel: friendlyDeviceLabel,

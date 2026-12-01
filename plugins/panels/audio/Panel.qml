@@ -178,6 +178,41 @@ Panel {
   property int selectedIndex: -1
   property bool cursorActive: false
 
+  // The device/stream row under the cursor, by PipeWire node id (null while
+  // the cursor sits on a slider or the header). selectedIndex stays the
+  // arithmetic handle for j/k, but a list refresh re-resolves it from this id,
+  // so hoisting a new default device to the top does not leave the cursor on
+  // whichever node slid into the old index. Rows paint hasCursor from the id
+  // too, which keeps the rail on the same device while the list reorders.
+  property var cursorNodeId: null
+
+  function sectionList(section) {
+    if (section === "output") return displayAudioSinks
+    if (section === "input") return displayAudioSources
+    if (section === "streams") return displayAudioStreams
+    return []
+  }
+
+  function indexOfNodeId(list, id) {
+    for (var i = 0; i < list.length; i++)
+      if (list[i] && list[i].id === id) return i
+    return -1
+  }
+
+  function syncCursorNodeId() {
+    var list = sectionList(focusSection)
+    var n = selectedIndex >= 0 && selectedIndex < list.length ? list[selectedIndex] : null
+    cursorNodeId = n ? n.id : null
+  }
+
+  onSelectedIndexChanged: syncCursorNodeId()
+  onFocusSectionChanged: syncCursorNodeId()
+
+  function rowHasCursor(section, node) {
+    return cursorActive && focusSection === section && selectedIndex >= 0
+      && !!node && cursorNodeId !== null && node.id === cursorNodeId
+  }
+
   // "header" is a virtual section for the hero output mute toggle; it sits
   // above the output section so the speaker can be muted from the keyboard.
   readonly property bool headerHasCursor: cursorActive && focusSection === "header"
@@ -322,7 +357,9 @@ Panel {
       cursorActive = false
       Qt.callLater(resetScroll)
     } else {
-      clearDisplayAudioModels()
+      // Freeze the lists for the close glitch: stop pending refreshes now, but
+      // keep the rows until the panel has finished leaving (panel.onVisibleChanged).
+      audioModelRefreshTimer.stop()
     }
   }
 
@@ -337,10 +374,48 @@ Panel {
 
   function refreshDisplayAudioModels() {
     if (!opened) return
+    var keepId = cursorNodeId
+    var keepSection = focusSection
     displayAudioSinks = listSnapshot(audioSinks)
     displayAudioSources = listSnapshot(audioSources)
     displayAudioStreams = listSnapshot(audioStreams)
+    syncRowModel(sinkRowModel, displayAudioSinks)
+    syncRowModel(sourceRowModel, displayAudioSources)
+    syncRowModel(streamRowModel, displayAudioStreams)
+    // Follow the cursored node to its new position; only fall back to the
+    // index clamp when that node is gone.
+    if (keepId !== null && keepSection === focusSection && selectedIndex >= 0) {
+      var at = indexOfNodeId(sectionList(focusSection), keepId)
+      if (at >= 0) {
+        selectedIndex = at
+        return
+      }
+    }
     clampCursor()
+    syncCursorNodeId()
+  }
+
+  function rowKey(node) {
+    return node && node.id !== undefined ? String(node.id) : ""
+  }
+
+  // Diff the keyed row model against a fresh snapshot with insert/remove/move,
+  // so surviving rows keep their delegates (rails, sliders, hover state) and
+  // the Column move transition slides them instead of rebuilding the list.
+  function syncRowModel(model, list) {
+    var oldKeys = []
+    for (var i = 0; i < model.count; i++) oldKeys.push(model.get(i).nodeKey)
+    var newKeys = []
+    for (var j = 0; j < list.length; j++) newKeys.push(rowKey(list[j]))
+    var ops = Model.planListSync(oldKeys, newKeys)
+    for (var k = 0; k < ops.length; k++) {
+      var op = ops[k]
+      if (op.op === "remove") model.remove(op.index, 1)
+      else if (op.op === "move") model.move(op.from, op.to, 1)
+      else model.insert(op.index, { nodeKey: op.key, node: list[op.index] })
+    }
+    for (var r = 0; r < list.length && r < model.count; r++)
+      if (model.get(r).node !== list[r]) model.setProperty(r, "node", list[r])
   }
 
   function scheduleDisplayAudioModelRefresh() {
@@ -350,10 +425,18 @@ Panel {
 
   function clearDisplayAudioModels() {
     audioModelRefreshTimer.stop()
+    sinkRowModel.clear()
+    sourceRowModel.clear()
+    streamRowModel.clear()
     displayAudioSinks = []
     displayAudioSources = []
     displayAudioStreams = []
+    cursorNodeId = null
   }
+
+  ListModel { id: sinkRowModel }
+  ListModel { id: sourceRowModel }
+  ListModel { id: streamRowModel }
 
   // Keep the keyboard-focused row inside the visible viewport of the
   // ScrollView. Each cursor target (slider rows, SinkRow, SourceRow,
@@ -362,28 +445,61 @@ Panel {
   // for this; we don't have that affordance with a multi-section Column.
   function resetScroll() {
     if (!scrollArea) return
+    scrollAnimation.stop()
     var flick = scrollArea.contentItem
     if (flick && flick.contentY !== undefined) flick.contentY = 0
   }
 
+  // Ease the viewport to y (OutCubic, one animation beat) instead of jumping.
+  // Successive j/k presses retarget from the pending destination.
+  function scrollTo(y) {
+    var flick = scrollArea ? scrollArea.contentItem : null
+    if (!flick || flick.contentY === undefined) return
+    if (scrollAnimation.running && Math.abs(scrollAnimation.to - y) < 0.5) return
+    scrollAnimation.stop()
+    if (Math.abs(flick.contentY - y) < 0.5) return
+    scrollAnimation.from = flick.contentY
+    scrollAnimation.to = y
+    scrollAnimation.start()
+  }
+
+  NumberAnimation {
+    id: scrollAnimation
+    target: scrollArea ? scrollArea.contentItem : null
+    property: "contentY"
+    duration: Style.animationDuration
+    easing.type: Easing.OutCubic
+  }
+
+  // Rows report hasCursor from inside binding updates, where a cursor move can
+  // briefly pass through an intermediate row; scroll once, to the last one.
+  property var pendingCursorItem: null
+
   function ensureCursorVisible(item) {
-    if (!item || !scrollArea) return
+    pendingCursorItem = item
+    Qt.callLater(flushCursorVisible)
+  }
+
+  function flushCursorVisible() {
+    var item = pendingCursorItem
+    pendingCursorItem = null
+    if (!item || !scrollArea || !item.hasCursor) return
     var flick = scrollArea.contentItem
     if (!flick || flick.contentY === undefined) return
     var margin = 6
     var maxY = Math.max(0, (flick.contentHeight || 0) - flick.height)
     if (maxY <= Style.space(24) || (root.focusSection === "output" && root.selectedIndex === -1)) {
-      flick.contentY = 0
+      scrollTo(0)
       return
     }
     var pt = item.mapToItem(flick.contentItem || flick, 0, 0)
     var top = pt.y
     var bottom = top + (item.height || 0)
-    var viewTop = flick.contentY
+    var viewTop = scrollAnimation.running ? scrollAnimation.to : flick.contentY
     var viewBottom = viewTop + flick.height
-    if (top < viewTop + margin) flick.contentY = Math.max(0, Math.min(maxY, top - margin))
+    if (top < viewTop + margin) scrollTo(Math.max(0, Math.min(maxY, top - margin)))
     else if (bottom > viewBottom - margin)
-      flick.contentY = Math.max(0, Math.min(maxY, bottom + margin - flick.height))
+      scrollTo(Math.max(0, Math.min(maxY, bottom + margin - flick.height)))
   }
 
   function clampCursor() {
@@ -665,6 +781,10 @@ Panel {
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panelColumn.implicitHeight, Style.space(560))
 
+    // The lists stay populated through the close glitch and are detached only
+    // once the panel has fully left, so it never empties itself on the way out.
+    onVisibleChanged: if (!visible && !root.opened) root.clearDisplayAudioModels()
+
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
@@ -724,12 +844,29 @@ Panel {
             fontFamily: root.bar.fontFamily
             iconOpacity: root.outputMuted ? 0.5 : 1.0
             // Status only — the switch owns muting, mouse and keyboard alike.
+            // Fixed to the widest glyph in the set, left-aligned so the speaker
+            // body stays put: PanelHero anchors the title to the icon's right
+            // edge, so a glyph-width icon would shove the title on every volume
+            // band change.
             iconComponent: Component {
               Text {
+                id: heroIcon
+                // Measured with Text probes rather than TextMetrics: the probes
+                // go through the same font fallback the icon renders with.
+                width: Math.ceil(Math.max(glyphProbeHigh.implicitWidth, glyphProbeMid.implicitWidth,
+                                          glyphProbeLow.implicitWidth, glyphProbeMuted.implicitWidth,
+                                          glyphProbePhones.implicitWidth))
+                horizontalAlignment: Text.AlignLeft
                 text: root.outputIcon()
                 color: root.bar.foreground
                 font.family: root.bar.fontFamily
                 font.pixelSize: Style.font.display
+
+                HeroGlyphProbe { id: glyphProbeHigh; text: "\uf028" }
+                HeroGlyphProbe { id: glyphProbeMid; text: "\uf027" }
+                HeroGlyphProbe { id: glyphProbeLow; text: "\uf026" }
+                HeroGlyphProbe { id: glyphProbeMuted; text: "\ueee8" }
+                HeroGlyphProbe { id: glyphProbePhones; text: "\udb80\udecb" }
               }
             }
 
@@ -763,6 +900,12 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
 
+            // Rows slide to their new slot when the list reorders (default
+            // device hoist) or a neighbour is inserted/removed.
+            move: rowMotion1.move
+
+            RowMotion { id: rowMotion1 }
+
             Item {
               width: parent.width
               implicitHeight: Math.max(outputHeader.implicitHeight, outputPercent.implicitHeight)
@@ -792,6 +935,9 @@ Panel {
             }
 
             SliderRow {
+              // Hover moves the cursor here, so the cursor alone paints: no second
+              // lit row after the keyboard takes over.
+              hoverPaints: false
               id: outputSliderRow
 
               width: parent.width
@@ -822,7 +968,10 @@ Panel {
             }
 
             Repeater {
-              model: root.displayAudioSinks
+              // Keyed by node id and diff-synced (refreshDisplayAudioModels),
+              // so a list change moves/inserts/removes rows instead of
+              // rebuilding every delegate.
+              model: sinkRowModel
 
               // Wrapper opens the active-to-rest gap: the default sink is
               // hoisted to index 0, so the row after it grows to make that
@@ -830,7 +979,7 @@ Panel {
               // contributes space(6)). Only while the leader is the default.
               delegate: Item {
                 id: sinkSlot
-                required property var modelData
+                required property var node
                 required property int index
                 readonly property bool afterActiveLeader: index === 1 && !!(root.sink && root.displayAudioSinks[0] && root.displayAudioSinks[0].id === root.sink.id)
 
@@ -841,7 +990,7 @@ Panel {
                   id: sinkRowItem
                   width: parent.width
                   anchors.bottom: parent.bottom
-                  node: sinkSlot.modelData
+                  node: sinkSlot.node
                   rowIndex: sinkSlot.index
                 }
               }
@@ -858,6 +1007,12 @@ Panel {
             width: parent.width
             spacing: Style.space(6)
             visible: root.displayAudioSources.length > 0 || !!root.source
+
+            // Rows slide to their new slot when the list reorders (default
+            // device hoist) or a neighbour is inserted/removed.
+            move: rowMotion2.move
+
+            RowMotion { id: rowMotion2 }
 
             Item {
               width: parent.width
@@ -888,6 +1043,9 @@ Panel {
             }
 
             SliderRow {
+              // Hover moves the cursor here, so the cursor alone paints: no second
+              // lit row after the keyboard takes over.
+              hoverPaints: false
               id: inputSliderRow
 
               visible: !!root.source
@@ -933,13 +1091,13 @@ Panel {
             }
 
             Repeater {
-              model: root.displayAudioSources
+              model: sourceRowModel
 
               // Same wrapper shape as the sink list: active input leads, and
               // the following row opens the gap to Style.space(8) total.
               delegate: Item {
                 id: sourceSlot
-                required property var modelData
+                required property var node
                 required property int index
                 readonly property bool afterActiveLeader: index === 1 && !!(root.source && root.displayAudioSources[0] && root.displayAudioSources[0].id === root.source.id)
 
@@ -950,7 +1108,7 @@ Panel {
                   id: sourceRowItem
                   width: parent.width
                   anchors.bottom: parent.bottom
-                  node: sourceSlot.modelData
+                  node: sourceSlot.node
                   rowIndex: sourceSlot.index
                 }
               }
@@ -968,6 +1126,12 @@ Panel {
             spacing: Style.space(10)
             visible: root.displayAudioStreams.length > 0
 
+            // Rows slide to their new slot when the list reorders (default
+            // device hoist) or a neighbour is inserted/removed.
+            move: rowMotion3.move
+
+            RowMotion { id: rowMotion3 }
+
             PanelSectionHeader {
               text: "SOURCES"
               foreground: root.bar.foreground
@@ -975,13 +1139,11 @@ Panel {
             }
 
             Repeater {
-              model: root.displayAudioStreams
+              model: streamRowModel
 
               StreamRow {
-                required property var modelData
                 required property int index
                 width: panelColumn.width
-                node: modelData
                 rowIndex: index
               }
             }
@@ -993,6 +1155,13 @@ Panel {
 
   // ---- Reusable inline components ----
 
+  // Invisible measuring copy of the hero speaker icon (see hero iconComponent).
+  component HeroGlyphProbe: Text {
+    visible: false
+    font.family: root.bar.fontFamily
+    font.pixelSize: Style.font.display
+  }
+
   // Output device row — cursor target inside the "output" section. Mouse
   // hover updates the panel cursor at the root; visuals come entirely
   // from hasCursor/current via ListItem, never from containsMouse.
@@ -1002,7 +1171,7 @@ Panel {
     required property int rowIndex
 
     readonly property bool isActive: root.sink && node && root.sink.id === node.id
-    hasCursor: root.cursorActive && root.focusSection === "output" && root.selectedIndex === rowIndex
+    hasCursor: root.rowHasCursor("output", node)
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(sinkRow)
     current: isActive
     foreground: root.bar.foreground
@@ -1050,7 +1219,7 @@ Panel {
     required property int rowIndex
 
     readonly property bool isActive: root.source && node && root.source.id === node.id
-    hasCursor: root.cursorActive && root.focusSection === "input" && root.selectedIndex === rowIndex
+    hasCursor: root.rowHasCursor("input", node)
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(sourceRow)
     current: isActive
     foreground: root.bar.foreground
@@ -1094,6 +1263,9 @@ Panel {
   // The row composes the stream metadata above the slider. h/l adjusts THIS
   // stream's volume when the cursor sits here; Enter/Space mutes it.
   component StreamRow: SliderRow {
+    // Hover moves the cursor here, so the cursor alone paints: no second
+    // lit row after the keyboard takes over.
+    hoverPaints: false
     id: streamRow
     required property var node
     required property int rowIndex
@@ -1104,7 +1276,7 @@ Panel {
 
     contentPosition: "above"
     contentSpacing: Style.space(2)
-    hasCursor: root.cursorActive && root.focusSection === "streams" && root.selectedIndex === rowIndex
+    hasCursor: root.rowHasCursor("streams", node)
     onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(streamRow)
     onHoveredChanged: {
       if (hovered) {

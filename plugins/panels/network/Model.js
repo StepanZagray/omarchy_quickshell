@@ -375,12 +375,38 @@ function wifiRow(network) {
   }
 }
 
-function sortWifiRows(rows) {
-  var nets = Array.isArray(rows) ? rows.slice() : []
+// The keys a row is placed by, as { connected, known, signal }.
+function wifiPlace(row) {
+  return {
+    connected: !!row.connected,
+    known: !!row.known,
+    signal: row.signal || 0
+  }
+}
+
+// Each row comes back carrying the `place` it was sorted by: its live state,
+// unless `held` (SSID -> place) froze it. NetworkManager rewrites a row's keys
+// partway through a transition -- a new network turns known the moment its
+// profile is saved, long before it is connected, and a disconnecting one stops
+// being connected before it has let go -- so a row the user is acting on is
+// placed by the keys it had when they acted, and moves once, when that settles.
+// Sections and gaps follow `place` too: a row must never sit in one section
+// while the header above it is computed from another.
+function sortWifiRows(rows, held) {
+  var holds = held || {}
+  var nets = Array.isArray(rows) ? rows.map(function(row) {
+    var placed = {}
+    for (var key in row) placed[key] = row[key]
+    placed.place = Object.prototype.hasOwnProperty.call(holds, row.ssid) ? holds[row.ssid] : wifiPlace(row)
+    return placed
+  }) : []
   nets.sort(function(a, b) {
-    if (a.connected !== b.connected) return a.connected ? -1 : 1
-    if (a.known !== b.known) return a.known ? -1 : 1
-    return b.signal - a.signal
+    if (a.place.connected !== b.place.connected) return a.place.connected ? -1 : 1
+    if (a.place.known !== b.place.known) return a.place.known ? -1 : 1
+    if (a.place.signal !== b.place.signal) return b.place.signal - a.place.signal
+    // Equal signal is common, and NetworkManager's own order shifts between
+    // scans; without a final key those rows trade places on every scan.
+    return a.ssid < b.ssid ? -1 : a.ssid > b.ssid ? 1 : 0
   })
   return nets
 }
@@ -392,8 +418,9 @@ function wifiSectionTitle(wifiNetworks, index) {
   var net = networks[index]
   if (!net) return ""
 
-  if (net.known && index === 0) return "KNOWN NETWORKS"
-  if (!net.known && (index === 0 || (networks[index - 1] && networks[index - 1].known))) return "OTHER NETWORKS"
+  var previous = networks[index - 1]
+  if (net.place.known && index === 0) return "KNOWN NETWORKS"
+  if (!net.place.known && (index === 0 || (previous && previous.place.known))) return "OTHER NETWORKS"
   return ""
 }
 
@@ -429,9 +456,10 @@ function networkFailureReason(reason, reasons, protectedNetwork) {
 // Whether a failed connect should reopen the passphrase prompt. Public
 // networks never need one, even when the backend reports NoSecrets.
 // An auth timeout on a protected
-// network means the saved passphrase is wrong (the same profile a first
-// failed attempt leaves behind as "known"), so the user needs a chance to
-// re-enter it -- connectWithPsk overwrites the stored PSK on submit.
+// network means the passphrase it tried is wrong, so the user needs a chance
+// to re-enter it -- connectWithPsk overwrites a saved PSK on submit, and the
+// panel deletes the profile a failed first attempt saved (Panel's
+// newProfiles), so a retry starts clean.
 function shouldRepromptPassphrase(reason, isProtected, reasons) {
   var r = reasons || {}
   return !!isProtected && (reason === r.NoSecrets || reason === r.WifiAuthTimeout)
@@ -468,6 +496,7 @@ if (typeof module !== "undefined") {
     formatRate: formatRate,
     formatPingLatency: formatPingLatency,
     wifiRow: wifiRow,
+    wifiPlace: wifiPlace,
     sortWifiRows: sortWifiRows,
     wifiSectionTitle: wifiSectionTitle,
     isProtected: isProtected,

@@ -37,12 +37,17 @@
 
 // `contentX` / `contentWidth` publish the resolved content band for the rare
 // caller that must position something itself.
-import "../fx"
+import qs.fx
 import QtQuick
 import qs.Commons
 
 BorderSurface {
     id: root
+
+    // A row the model just inserted eases in (Ui/RowFadeIn); inert unless this
+    // row is the view's delegate.
+    ListView.onAdd: arrive.restart()
+    GridView.onAdd: arrive.restart()
 
     property bool hasCursor: false
     property bool current: false
@@ -101,6 +106,16 @@ BorderSurface {
     // stays for the close animation; rows never touched pay nothing
     // (Ui/Button's glow pattern).
     property bool _railAwake: false
+    // The rail's construct intro is for a row *becoming* current or cursor
+    // while resident. A row that is created already lit — a delegate rebuilt
+    // by model churn (filtering, reorder, a device list refresh) — was lit a
+    // frame ago under another delegate, so replaying the intro from zero reads
+    // as a flash. Such rows snap to their lit state unless the host opts back
+    // in with `introOnCreate: true`.
+    property bool introOnCreate: false
+    // Evaluated at creation, frozen in Component.onCompleted (a plain
+    // assignment breaks the binding) so later state changes cannot touch it.
+    property bool _bornLit: (current || hasCursor) && !introOnCreate
 
     // Rows are content surfaces inside a panel, so they share the content
     // radius token with every other control (Commons/Style.qml).
@@ -119,6 +134,7 @@ BorderSurface {
 
     }
     Component.onCompleted: {
+        _bornLit = _bornLit;
         if (current || hasCursor)
             _railAwake = true;
 
@@ -230,7 +246,9 @@ BorderSurface {
                 id: railLine
 
                 vertical: true
-                animateInitial: true
+                // Read once, when the Loader builds the rail: a row woken by
+                // a later state change plays the intro; a row born lit snaps.
+                animateInitial: !root._bornLit
                 shown: root.current || root.hasCursor
                 hover: root.hasCursor && !root.current
                 extent: root.height * (root.hasCursor ? 1.1 : 1) - 16
@@ -261,8 +279,14 @@ BorderSurface {
     Behavior on color {
         ColorAnimation {
             duration: Math.round(Style.animationDuration * 0.2)
+            easing.type: Easing.OutCubic
         }
 
     }
 
+    RowFadeIn {
+        id: arrive
+
+        target: root
+    }
 }

@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Own PID namespace (--unshare-pid): bwrap keeps a reaper between the wrapper
+# and the program, so look for the named process anywhere below the wrapper.
+descendant_named() {
+  local parent="$1" name="$2" child found
+  for child in $(pgrep -P "$parent" 2>/dev/null); do
+    if [[ "$(cat "/proc/$child/comm" 2>/dev/null)" == "$name" ]]; then
+      echo "$child"
+      return 0
+    fi
+    found="$(descendant_named "$child" "$name")" && { echo "$found"; return 0; }
+  done
+  return 1
+}
+
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 test_dir="$(mktemp -d /tmp/quickshell-panelmorph-test.XXXXXX)"
 runtime_dir="$test_dir/runtime"
@@ -40,6 +54,7 @@ trap cleanup EXIT INT TERM
 bwrap_common=(
   bwrap
   --unshare-user
+  --unshare-pid
   --unshare-ipc
   --unshare-net
   --unshare-uts
@@ -82,7 +97,7 @@ done
   exit 1
 }
 
-sway_pid="$(pgrep -P "$sway_wrapper_pid" -x sway || true)"
+sway_pid="$(descendant_named "$sway_wrapper_pid" sway || true)"
 sway_pid="${sway_pid:-$sway_wrapper_pid}"
 wayland_display="${wayland_socket##*/}"
 

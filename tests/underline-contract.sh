@@ -70,7 +70,9 @@ require Ui/qmldir '^IndicatorLine 1\.0 IndicatorLine\.qml$'
 # palette shares, 2px stroke, 80% of the content extent.
 require Ui/ListItem.qml 'IndicatorLine \{'
 require Ui/ListItem.qml 'vertical: true'
-require Ui/ListItem.qml 'animateInitial: true'
+# A resident row that becomes current plays the intro; a row born already lit
+# (model churn recreating the current row) snaps instead of replaying it.
+require Ui/ListItem.qml 'animateInitial: !root\._bornLit'
 require Ui/ListItem.qml 'color: root\.accent1'
 require Ui/ListItem.qml 'thickness: Style\.space\(2\)'
 require Ui/ListItem.qml 'extent: root\.height'

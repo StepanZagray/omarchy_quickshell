@@ -1,6 +1,7 @@
 // A slider row owns the interactive surface and its layout. The slider itself
-// is supplied by the caller so PanelSlider, QuickSlider, and DisplaySlider can
-// share the same row contract without duplicating their different behaviour.
+// is supplied by the caller (currently a PanelSlider in the audio and monitor
+// panels and the dev gallery) so different sliders can share the same row
+// contract without duplicating their behaviour.
 
 // `content` is an optional block above or below the slider. `leadingContent`
 // and `trailingContent` cover the compact rows that place an action or value

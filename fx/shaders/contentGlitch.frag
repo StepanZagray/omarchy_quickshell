@@ -51,6 +51,7 @@ layout(std140, binding = 0) uniform buf {
     float uMorphInset;
     float uMorphOutset;
     float uMorphDiscardStable;
+    float uMorphPixelScale;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -217,15 +218,27 @@ void main() {
         fragColor = vec4(stableRgb * stableAlpha, stableAlpha) * qt_Opacity;
         return;
     }
-    if (uMorphEnabled > 0.5)
-        progress = addition >= removal ? progress : 1.0 - progress;
+    // A resize splits its one progress in two. Coverage rides the edge: the
+    // strip constructs as the edge reaches it (`progress` is the share of the
+    // way the edge has travelled). The block ladder rides the beat's clock,
+    // recovered by inverting the hosts' OutCubic edge easing, so a resize
+    // steps 32 -> 16 -> 8 -> 4 -> 2 -> 1 at the pace of open/close instead of
+    // racing through the coarse steps while the eased edge is still fast.
+    float ladder = progress;
+    if (uMorphEnabled > 0.5) {
+        float clock = 1.0 - pow(1.0 - progress, 1.0 / 3.0);
+        bool adding = addition >= removal;
+        progress = adding ? progress : 1.0 - progress;
+        ladder = adding ? clock : 1.0 - clock;
+    }
 
     float quality = uMorphEnabled > 0.5
-        ? pow(progress, 3.0)
+        ? pow(ladder, 3.0)
         : clamp(uQuality, 0.0, 1.0);
     // The layer texture is transformed with its popup after this shader runs.
+    // uMorphPixelScale scales the resize ladder (1 = the open ladder itself).
     float resolutionPixels = uMorphEnabled > 0.5
-        ? resolutionPixelsAt(progress)
+        ? max(1.0, resolutionPixelsAt(ladder) * uMorphPixelScale)
         : uResolutionPixels;
     float block = max(1.0, resolutionPixels / visualScale);
 

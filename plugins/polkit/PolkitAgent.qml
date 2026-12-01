@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
 import "PolkitModel.js" as PolkitModel
+import qs.fx
 
 Item {
   id: root
@@ -43,7 +44,12 @@ Item {
   property bool laptopClosed: false
   property int shakeOffset: 0
 
+  // `closing` holds the last request's snapshot on screen through the close
+  // beat, so nothing in the card changes while it deconstructs; it clears (and
+  // the snapshot resets) once the overlay has finished closing.
   readonly property bool dialogVisible: polkitAgent.isActive || closing
+  // The open request handed to the overlay: a live request that is not closing.
+  readonly property bool presented: polkitAgent.isActive && !closing
   // We show one method at a time. Fingerprint owns the dialog while PAM is
   // waiting on the reader (lid open, sensor enrolled); the moment PAM asks for
   // a password — including immediately when the lid is shut and the clamshell
@@ -93,7 +99,6 @@ Item {
   }
 
   function beginFlow() {
-    closeTimer.stop()
     closing = false
     submitted = false
     passwordInput.text = ""
@@ -124,9 +129,24 @@ Item {
     var flow = polkitAgent.flow
     passwordInput.text = ""
     submitted = false
-    closing = true
-    closeTimer.restart()
+    beginClose()
     if (flow) flow.cancelAuthenticationRequest()
+  }
+
+  // Replaces the old fixed 300 ms hold: the overlay keeps its window mapped
+  // through its own close beat (Style.animationDuration), and the snapshot is
+  // reset when that beat has run out rather than on a separate clock.
+  function beginClose() {
+    closing = true
+    // Nothing to wait for if the card never got past phase 0 (closed within
+    // the frame it opened, or reduced motion).
+    if (panel.openPhase <= 0.001) Qt.callLater(finishClose)
+  }
+
+  function finishClose() {
+    if (!closing || panel.openPhase > 0.001) return
+    closing = false
+    resetSnapshot()
   }
 
   function triggerFailureFeedback() {
@@ -138,16 +158,9 @@ Item {
     Qt.callLater(refocus)
   }
 
-  Timer {
-    id: closeTimer
-    interval: 300
-    repeat: false
-    onTriggered: {
-      closing = false
-      resetSnapshot()
-    }
-  }
-
+  // A reading dwell, not motion: how long "Wrong" stays up before the field
+  // re-arms. Deliberately not derived from Style.animationDuration, which is 0
+  // under reduced motion and would make the message unreadable.
   Timer {
     id: errorTimer
     interval: 1200
@@ -155,11 +168,13 @@ Item {
     onTriggered: root.errorFlash = false
   }
 
+  // The failure shake: 0.14 / 0.2 / 0.22 of the global beat (35 / 50 / 55 ms
+  // at the default 250 ms), so it stays a quick jolt and follows reduced motion.
   SequentialAnimation {
     id: shakeAnimation
-    NumberAnimation { target: root; property: "shakeOffset"; to: -8; duration: 35; easing.type: Easing.OutQuad }
-    NumberAnimation { target: root; property: "shakeOffset"; to: 8; duration: 50; easing.type: Easing.InOutQuad }
-    NumberAnimation { target: root; property: "shakeOffset"; to: 0; duration: 55; easing.type: Easing.OutQuad }
+    NumberAnimation { target: root; property: "shakeOffset"; to: -Style.space(8); duration: Math.round(Style.animationDuration * 0.14); easing.type: Easing.OutQuad }
+    NumberAnimation { target: root; property: "shakeOffset"; to: Style.space(8); duration: Math.round(Style.animationDuration * 0.2); easing.type: Easing.InOutQuad }
+    NumberAnimation { target: root; property: "shakeOffset"; to: 0; duration: Math.round(Style.animationDuration * 0.22); easing.type: Easing.OutQuad }
   }
   FileView {
     path: "/etc/pam.d/polkit-1"
@@ -184,7 +199,9 @@ Item {
     onAuthenticationRequestStarted: root.beginFlow()
     onIsActiveChanged: {
       if (isActive) root.syncFromFlow()
-      else if (!root.closing) root.resetSnapshot()
+      // Ended without a succeeded/cancelled signal: still run the close beat
+      // over the last snapshot, then reset (finishClose).
+      else if (!root.closing) root.beginClose()
     }
     onIsRegisteredChanged: {
       if (isRegistered) console.log("omarchy polkit agent registered")
@@ -212,184 +229,190 @@ Item {
     }
 
     function onAuthenticationSucceeded() {
-      root.closing = true
-      closeTimer.restart()
+      root.beginClose()
     }
 
     function onAuthenticationRequestCancelled() {
-      root.closing = true
-      closeTimer.restart()
+      root.beginClose()
     }
   }
 
-  PanelWindow {
+  // The polkit card: Ui/OverlayCard owns the open/close construct beat, the
+  // shadow, and the eased resize (with the shared resize glitch) between the
+  // fingerprint square and the password field.
+  OverlayCard {
     id: panel
-    visible: root.dialogVisible && !(root.shell && root.shell.screensaverActive)
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.presented
+    // Hidden under the screensaver; authentication itself stays active.
+    suppressed: !!(root.shell && root.shell.screensaverActive)
     WlrLayershell.namespace: "omarchy-polkit"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    exclusionMode: ExclusionMode.Ignore
+    // Keyboard focus is OverlayCard's: Exclusive for as long as `shown`
+    // (a live request), released when the close beat starts.
+    cardWidth: root.cardWidth
+    cardHeight: root.cardHeight
+    cardColor: root.background
+    borderSpec: root.borderSpec
+    radius: root.frameCornerRadius
+    padding: root.contentMargin
+    scrim: root.scrim
+    accent: root.accent
+    horizontalOffset: root.shakeOffset
+    onOutsideClicked: root.refocus()
+    onCardClicked: root.refocus()
+    onOpenPhaseChanged: if (openPhase <= 0.001 && !shown) root.finishClose()
 
-    Rectangle {
+    Item {
+      id: keyCatcher
       anchors.fill: parent
-      color: root.scrim
+      focus: true
+
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          root.cancelRequest()
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (root.responseRequired) root.submitResponse()
+          event.accepted = true
+        }
+      }
     }
 
-    MouseArea {
-      anchors.fill: parent
-      onClicked: root.refocus()
-    }
-
-    BorderSurface {
-      id: card
-      width: root.cardWidth
-      height: root.cardHeight
-      radius: root.frameCornerRadius
+    // Fingerprint mode shows just the sensor icon, centered and alone \u2014 no
+    // padlock, no field, no prompt text.
+    OpticalGlyph {
       anchors.centerIn: parent
-      anchors.horizontalCenterOffset: root.shakeOffset
-      color: root.background
-      borderSpec: root.borderSpec
-      shadow: true
-      padding: root.contentMargin
-
-      MouseArea { anchors.fill: parent; onClicked: root.refocus() }
-
-      Item {
-        id: keyCatcher
-        anchors.fill: parent
-        focus: true
-
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Escape) {
-            root.cancelRequest()
-            event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.responseRequired) root.submitResponse()
-            event.accepted = true
-          }
-        }
-      }
-
-      // Fingerprint mode shows just the sensor icon, centered and alone \u2014 no
-      // padlock, no field, no prompt text.
-      OpticalGlyph {
-        anchors.centerIn: parent
-        width: Math.round(root.fieldHeight * 0.7)
-        height: width
-        visible: root.fingerprintMode
-        text: "\udb80\ude37"
-        fontFamily: root.fontFamily
-        fontSize: Math.round(root.fieldHeight * 0.7)
-        color: root.errorFlash ? Color.polkit.textError : root.accent
-      }
-
-      Row {
-        id: cardRow
-        visible: !root.fingerprintMode
-        anchors.fill: parent
-        anchors.topMargin: card.contentTopInset
-        anchors.rightMargin: card.contentRightInset
-        anchors.bottomMargin: card.contentBottomInset
-        anchors.leftMargin: card.contentLeftInset
-        spacing: Style.space(14)
-
-        Text {
-          text: "\uf023"
-          color: root.errorFlash ? Color.polkit.textError : root.accent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.iconLarge
-          width: Style.space(26)
-          height: root.fieldHeight
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-        }
-
-        Item {
-          width: parent.width - Style.space(40)
-          height: root.fieldHeight
-
-          TextInput {
-            id: passwordInput
-            anchors.fill: parent
-            verticalAlignment: TextInput.AlignVCenter
-            activeFocusOnPress: true
-            clip: true
-            selectionColor: Util.alpha(root.accent, 0.45)
-            selectedTextColor: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.iconLarge
-            echoMode: root.responseVisible ? TextInput.Normal : TextInput.Password
-            passwordCharacter: "\u2022"
-            color: root.errorFlash ? Color.polkit.textError : root.foreground
-            cursorVisible: activeFocus && !root.submitted && !root.errorFlash
-            readOnly: root.submitted || root.errorFlash
-            enabled: root.dialogVisible
-            onAccepted: root.submitResponse()
-            Keys.onPressed: function(event) {
-              if (event.key === Qt.Key_Escape) {
-                root.cancelRequest()
-                event.accepted = true
-              }
-            }
-          }
-
-          Text {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.errorFlash ? "Wrong" : (root.submitted ? "Checking..." : "Enter password")
-            color: root.errorFlash ? Color.polkit.textError : root.foreground
-            opacity: root.errorFlash ? 1 : 0.36
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.iconLarge
-            elide: Text.ElideRight
-            visible: passwordInput.text.length === 0
-          }
-
-          Rectangle {
-            width: Math.max(1, Style.space(2))
-            height: Style.space(24)
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            color: root.errorFlash ? Color.polkit.textError : root.foreground
-            visible: passwordInput.visible && passwordInput.activeFocus && passwordInput.text.length === 0 && !root.submitted && !root.errorFlash
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton
-            enabled: passwordInput.visible
-            onClicked: passwordInput.forceActiveFocus()
-          }
-        }
-      }
+      width: Math.round(root.fieldHeight * 0.7)
+      height: width
+      visible: root.fingerprintMode
+      text: "\udb80\ude37"
+      fontFamily: root.fontFamily
+      fontSize: Math.round(root.fieldHeight * 0.7)
+      color: root.errorFlash ? Color.polkit.textError : root.accent
     }
 
-    Rectangle {
-      width: Math.min(justificationText.implicitWidth + Style.space(24), panel.width - Style.gapsOut * 2)
-      height: Style.space(28)
-      anchors.horizontalCenter: card.horizontalCenter
-      anchors.bottom: card.top
-      anchors.bottomMargin: Style.space(10)
-      radius: root.frameCornerRadius
-      color: root.background
+    Row {
+      id: cardRow
+      visible: !root.fingerprintMode
+      anchors.fill: parent
+      anchors.topMargin: panel.card.contentTopInset
+      anchors.rightMargin: panel.card.contentRightInset
+      anchors.bottomMargin: panel.card.contentBottomInset
+      anchors.leftMargin: panel.card.contentLeftInset
+      spacing: Style.space(14)
 
       Text {
-        id: justificationText
-        anchors.fill: parent
-        anchors.leftMargin: Style.space(12)
-        anchors.rightMargin: Style.space(12)
-        text: root.authorizationLabel(root.currentMessage)
-        color: root.foreground
+        text: "\uf023"
+        color: root.errorFlash ? Color.polkit.textError : root.accent
         font.family: root.fontFamily
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: Style.font.iconLarge
+        width: Style.space(26)
+        height: root.fieldHeight
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideMiddle
+      }
+
+      Item {
+        width: parent.width - Style.space(40)
+        height: root.fieldHeight
+
+        TextInput {
+          id: passwordInput
+          anchors.fill: parent
+          verticalAlignment: TextInput.AlignVCenter
+          activeFocusOnPress: true
+          clip: true
+          selectionColor: Util.alpha(root.accent, 0.45)
+          selectedTextColor: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.iconLarge
+          echoMode: root.responseVisible ? TextInput.Normal : TextInput.Password
+          passwordCharacter: "\u2022"
+          color: root.errorFlash ? Color.polkit.textError : root.foreground
+          cursorVisible: activeFocus && !root.submitted && !root.errorFlash
+          readOnly: root.submitted || root.errorFlash
+          enabled: root.dialogVisible
+          onAccepted: root.submitResponse()
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape) {
+              root.cancelRequest()
+              event.accepted = true
+            }
+          }
+        }
+
+        Text {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.errorFlash ? "Wrong" : (root.submitted ? "Checking..." : "Enter password")
+          color: root.errorFlash ? Color.polkit.textError : root.foreground
+          opacity: root.errorFlash ? 1 : 0.36
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.iconLarge
+          elide: Text.ElideRight
+          visible: passwordInput.text.length === 0
+        }
+
+        Rectangle {
+          width: Math.max(1, Style.space(2))
+          height: Style.space(24)
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          color: root.errorFlash ? Color.polkit.textError : root.foreground
+          visible: passwordInput.visible && passwordInput.activeFocus && passwordInput.text.length === 0 && !root.submitted && !root.errorFlash
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.LeftButton
+          enabled: passwordInput.visible
+          onClicked: passwordInput.forceActiveFocus()
+        }
       }
     }
+
+    // The justification chip sits above the card, outside it, and constructs
+    // and deconstructs on the card's own beat (same phase, same glitch).
+    outside: [
+      Rectangle {
+        id: justificationChip
+        width: Math.min(justificationText.implicitWidth + Style.space(24), panel.width - Style.gapsOut * 2)
+        height: Style.space(28)
+        x: Math.round(panel.card.x + (panel.card.width - width) / 2)
+        y: panel.card.y - height - Style.space(10)
+        radius: root.frameCornerRadius
+        color: root.background
+        layer.enabled: panel.openPhase < 0.9999
+        layer.smooth: false
+
+        layer.effect: ContentGlitch {
+          sectionReveal: true
+          sectionDirectional: false
+          progress: PanelTiming.visibilityAt(panel.openPhase)
+          quality: PanelResolution.qualityAt(panel.openPhase)
+          resolutionPixels: PanelResolution.pixelsAt(panel.openPhase)
+          direction: Qt.vector2d(0, 1)
+          splitStrength: 0.52
+          splitPixels: 3
+          corner: root.frameCornerRadius
+          accent: root.accent
+        }
+
+        Text {
+          id: justificationText
+          anchors.fill: parent
+          anchors.leftMargin: Style.space(12)
+          anchors.rightMargin: Style.space(12)
+          text: root.authorizationLabel(root.currentMessage)
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          elide: Text.ElideMiddle
+        }
+      }
+    ]
   }
 }

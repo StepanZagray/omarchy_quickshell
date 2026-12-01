@@ -12,11 +12,13 @@ require_line() {
   fi
 }
 
-require_line Ui/OpticalGlyph.qml 'anchors.horizontalCenterOffset: root.horizontalCorrection'
+require_line Ui/OpticalGlyph.qml 'x: root.snap((root.width - implicitWidth) / 2 + root.horizontalCorrection)'
+# Snapped to device pixels, not logical ones (fractional output scales).
+require_line Ui/OpticalGlyph.qml 'function snap(v) { return Math.round(v * pixelRatio) / pixelRatio; }'
 # The painted box is centered by placing the glyph on a whole-pixel baseline,
 # not by a vertical center anchor: anchors round the centering offset, and the
 # rasterizer rounds the baseline afterwards, each costing up to half a pixel.
-require_line Ui/OpticalGlyph.qml 'Math.round((height - tightHeight) / 2 - glyphMetrics.tightBoundingRect.y)'
+require_line Ui/OpticalGlyph.qml 'snap((height - tightHeight) / 2 - glyphMetrics.tightBoundingRect.y)'
 require_line Ui/OpticalGlyph.qml 'readonly property real centeredGlyphY: centeredBaseline - glyph.baselineOffset'
 require_line Ui/OpticalGlyph.qml 'y: root.centerPaintedVertically ? root.centeredGlyphY : y'
 require_line Ui/OpticalGlyph.qml 'font.weight: root.fontWeight'
@@ -58,12 +60,15 @@ if [[ -n "$unexpected_nudges" ]]; then
   exit 1
 fi
 
-# The two all-caps labels stay lifted together; drifting apart is the regression.
+# The keyboard-layout label stays optically lifted; drifting is the regression.
+# The media widget used to carry a second all-caps label (the word "MEDIA") and
+# was pinned here alongside it. That label is gone -- the widget is the glyph
+# alone -- so what remains to pin is that its glyph still centres on painted
+# pixels rather than the line box.
 require_line plugins/bar/widgets/KeyboardLayout.qml 'labelOffsetY: -Style.space(1)'
-require_line plugins/services/media/BarWidget.qml 'y: -Style.space(1)'
 
-if [[ "$(grep -Fc 'centerPaintedVertically: true' "$root_dir/plugins/services/media/BarWidget.qml")" -lt 2 ]]; then
-  echo "media toolbar icon and label must both use painted-pixel centering" >&2
+if [[ "$(grep -Fc 'centerPaintedVertically: true' "$root_dir/plugins/services/media/BarWidget.qml")" -lt 1 ]]; then
+  echo "media toolbar glyph must use painted-pixel centering" >&2
   exit 1
 fi
 

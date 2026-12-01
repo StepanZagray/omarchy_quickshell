@@ -49,7 +49,8 @@ QtObject {
     // Chrome/shaders/pocketShadow.frag; free-standing cards cast it through
     // fx/CardShadow.qml. Both sample the same superellipse and the same
     // Gaussian, so a panel that changes attachment keeps one shadow.
-    // Peak stays BELOW hypr ignore_alpha 0.65 on omarchy-shell-visual, so no
+    // Peak stays BELOW the compositor cut on omarchy-shell-visual (blur look:
+    // ignore_alpha 0.65; glass look: mask_threshold 0.38), so no
     // shadow pixel is ever re-blurred into a solid rim.
     readonly property QtObject shadow: QtObject {
         // How far the shadow reaches past the surface that casts it.
@@ -78,8 +79,8 @@ QtObject {
     readonly property bool reducedMotion: boolToken(styleOverrides["reduced-motion"], false)
     // One shared duration for ordinary shell motion. Components may scale this
     // token for multi-stage effects, but must not invent unrelated base speeds.
-    // `animation-duration` under the same section overrides the 300ms base.
-    property int animationDuration: reducedMotion ? 0 : styleNum("animation-duration", 300)
+    // `animation-duration` under the same section overrides the 250ms base.
+    property int animationDuration: reducedMotion ? 0 : styleNum("animation-duration", 250)
     // Each state has a color token plus fill/border alphas. Color tokens
     // may be palette roles (`foreground`, `accent`, `urgent`, `background`)
     // or hex colors. Set a state's border width to 0 to drop that border.
@@ -102,6 +103,14 @@ QtObject {
     readonly property real focusFillAlpha: styleAlpha("focus-fill-alpha", hoverFillAlpha)
     readonly property real selectionFillAlpha: styleAlpha("selection-fill-alpha", 0.35)
     readonly property real normalBorderAlpha: styleAlpha("normal-border-alpha", 0.4)
+    // Disabled completes the ladder. Before these existed every primitive
+    // invented its own: Button multiplied the whole item by 0.4, WidgetButton
+    // by 0.45 under the name `dimmed`, and ToggleSwitch's `busy` painted
+    // nothing at all. The defaults reproduce Button's old 0.4 so adopting
+    // these changes no pixels until a theme retunes them.
+    readonly property real disabledContentAlpha: styleAlpha("disabled-content-alpha", 0.4)
+    readonly property real disabledFillAlpha: styleAlpha("disabled-fill-alpha", normalFillAlpha * 0.5)
+    readonly property real disabledBorderAlpha: styleAlpha("disabled-border-alpha", normalBorderAlpha * 0.5)
     readonly property real hoverBorderAlpha: styleAlpha("hover-cursor-border-alpha", 0.25)
     readonly property real selectedBorderAlpha: styleAlpha("selected-border-alpha", 1)
     readonly property real focusBorderAlpha: styleAlpha("focus-border-alpha", hoverBorderAlpha)
@@ -169,6 +178,9 @@ QtObject {
         readonly property int rowPaddingX: root.spacingToken("row-padding-x", 12)
         readonly property int labelGap: root.spacingToken("label-gap", 4)
         readonly property int panelGap: root.spacingToken("panel-gap", 14)
+        // Media titles repeat their full text; this larger gap makes the
+        // boundary between one pass and the next easy to read.
+        readonly property int mediaTitleGap: root.spacingToken("media-title-gap", 24)
         readonly property int panelPadding: root.spacingToken("panel-padding", 18)
         // A panel *card*'s padding — tighter than the outer `panelPadding`.
         readonly property int panelCardPadding: root.spacingToken("popup-padding", 14)
@@ -377,9 +389,9 @@ QtObject {
     }
 
     // Composite helpers for the focus > hover > normal priority chain used by
-    // every form control surface (TextField, NumberField, Dropdown, Toggle,
-    // etc.). Saves callers from re-writing the three-line ternary ladder for
-    // fill / border / border-width on every Rectangle background.
+    // form control surfaces (currently TextField). Saves callers from
+    // re-writing the three-line ternary ladder for fill / border /
+    // border-width on every Rectangle background.
     function controlFill(focused, hot, foreground, accent) {
         if (focused)
             return focusFillFor(foreground, accent);
@@ -408,6 +420,126 @@ QtObject {
             return hoverBorderWidth;
 
         return normalBorderWidth;
+    }
+
+    // ------------------------------------------------- the one state ladder
+    // disabled > pressed > focus > selected > hover-cursor > normal.
+    // `controlFill`/`controlBorder`/`controlBorderWidth` above only ever knew
+    // focus/hover/normal, so a primitive needing selected, pressed or disabled
+    // had to hand-roll it — which is why Ui/Button grew its own `_litFill`,
+    // `_borderColor` and `_borderWidth` and stopped tracking the theme. Pass a
+    // flags object; every primitive resolves the same way.
+    function controlStateName(flags) {
+        if (!flags)
+            return "normal";
+
+        if (flags.disabled)
+            return "disabled";
+
+        if (flags.pressed)
+            return "pressed";
+
+        if (flags.focused)
+            return "focus";
+
+        if (flags.selected)
+            return "selected";
+
+        if (flags.hot)
+            return "hover-cursor";
+
+        return "normal";
+    }
+
+    function stateFillAlpha(state) {
+        if (state === "disabled")
+            return disabledFillAlpha;
+
+        if (state === "pressed")
+            return pressedFillAlpha;
+
+        if (state === "focus")
+            return focusFillAlpha;
+
+        if (state === "selected")
+            return selectedFillAlpha;
+
+        if (state === "hover-cursor")
+            return hoverFillAlpha;
+
+        return normalFillAlpha;
+    }
+
+    function stateColorFor(state, foreground, accent, urgent) {
+        if (state === "disabled")
+            return normalStateColor(foreground, accent, urgent);
+
+        if (state === "pressed")
+            return pressedStateColor(foreground, accent, urgent);
+
+        if (state === "focus")
+            return focusStateColor(foreground, accent, urgent);
+
+        if (state === "selected")
+            return selectedStateColor(foreground, accent, urgent);
+
+        if (state === "hover-cursor")
+            return hoverStateColor(foreground, accent, urgent);
+
+        return normalStateColor(foreground, accent, urgent);
+    }
+
+    function stateFillFor(state, foreground, accent, urgent) {
+        return Util.alpha(stateColorFor(state, foreground, accent, urgent), stateFillAlpha(state));
+    }
+
+    function stateBorderAlpha(state) {
+        if (state === "disabled")
+            return disabledBorderAlpha;
+
+        if (state === "pressed")
+            return hoverBorderAlpha;
+
+        if (state === "focus")
+            return focusBorderAlpha;
+
+        if (state === "selected")
+            return selectedBorderAlpha;
+
+        if (state === "hover-cursor")
+            return hoverBorderAlpha;
+
+        return normalBorderAlpha;
+    }
+
+    function stateBorderFor(state, foreground, accent, urgent) {
+        return Util.alpha(stateColorFor(state, foreground, accent, urgent), stateBorderAlpha(state));
+    }
+
+    function stateBorderWidth(state) {
+        if (state === "disabled")
+            return normalBorderWidth;
+
+        if (state === "pressed")
+            return hoverBorderWidth;
+
+        if (state === "focus")
+            return focusBorderWidth;
+
+        if (state === "selected")
+            return selectedBorderWidth;
+
+        if (state === "hover-cursor")
+            return hoverBorderWidth;
+
+        return normalBorderWidth;
+    }
+
+    // What a disabled control's own ink/glyph should be, so primitives stop
+    // multiplying the whole item's opacity (which also dims its border and
+    // its shadow, and compounds with any parent that is already dimmed).
+    function disabledText(foreground) {
+        return Util.alpha(foreground || Color.foreground, disabledContentAlpha);
     }
 
     // Text ramp helpers. Pass the surface's own text colour (Color.panels.text,

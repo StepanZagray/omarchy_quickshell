@@ -1,7 +1,7 @@
 # Quickshell — agent instructions
 
 **Read `AGENTS.md` in this directory before doing anything here.** It is the full instruction set
-(design tokens, panel/glow rules, design-lab workflow, visual testing). This file exists only so the
+(design tokens, panel/glow rules, rows and containers, visual testing). This file exists only so the
 non-negotiable rules load even when `AGENTS.md` is not pulled into context automatically.
 
 ## Hard rule: never render into the user's session

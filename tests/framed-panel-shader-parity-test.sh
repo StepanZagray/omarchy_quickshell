@@ -32,7 +32,10 @@ require Chrome/FrameBorder.qml 'uSplitStrength: 0\.52' chrome-rgb
 require Chrome/FrameBorder.qml 'uSplitPixels: 3' chrome-rgb
 require Chrome/FrameBorder.qml 'uAccent: fb\.root\.theme\.accent' chrome-rgb
 require Chrome/FrameBorder.qml 'density: 0\.24' chrome-interior
-require Chrome/FrameBorder.qml 'split: 0\.52' chrome-interior
+# The frame interior overlay matches the free-standing card profile (0.88
+# since the panel/fx rework); uSplitStrength above is a separate knob.
+require Chrome/FrameBorder.qml 'split: 0\.88' chrome-interior
+require Ui/PanelCard.qml 'split: 0\.88' chrome-interior
 require Chrome/shaders/pocketPixelate.frag 'vec3 straightRgb\(' chrome-rgb
 require Chrome/shaders/pocketPixelate.frag 'vec3 split = vec3\(positive\.r, centre\.g, negative\.b\);' chrome-rgb
 require Chrome/shaders/pocketPixelate.frag 'if \(block > 1\.001\)' halo-pixelation

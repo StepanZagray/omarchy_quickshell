@@ -8,6 +8,7 @@ import Quickshell
 import qs.Commons
 import qs.Ui
 import "../NotificationLogic.js" as NotificationLogic
+import qs.fx
 
 BorderSurface {
   id: root
@@ -33,6 +34,53 @@ BorderSurface {
   readonly property string textFontFamily: fontFamily.length > 0 ? fontFamily : Style.font.family
 
   readonly property bool hovered: hoverTracker.hovered
+
+  // Construction beat, driven by the toast stack (Service.qml). The stack
+  // layers the whole card through fx/ContentGlitch, so body, stroke and
+  // glyphs construct and deconstruct together; the lit-cell overlay below
+  // rides the same beat, as on every free-standing card (OsdCard, the keyboard
+  // panel, the launcher). A static host leaves these at rest.
+  property real glitchResolution: 1
+  property alias bodyGlitch: bodyGlitch
+  readonly property QtObject glitchTheme: QtObject {
+    readonly property color accent: root.urgency === 2 ? Color.urgent : Color.notifications.countdown
+    readonly property color ink: Color.notifications.text
+    readonly property int animationDuration: Style.animationDuration
+  }
+
+  // Resize beat (fx/ResizeGlitch), the shell's one resize style: when the
+  // text changes under an open card (a replaces_id update), the content is
+  // laid out at the new height at once and the card eases its painted height
+  // to it, clipping the content; the glitch times the content to the moving
+  // bottom edge and drops the stroke and `resizeShadow` for the beat. The
+  // stack host enables it once the open beat has settled; a static host
+  // leaves it off and the card simply takes its content's height.
+  property bool resizeAnimated: false
+  // The host's sibling fx/CardShadow, dropped and returned by a resize.
+  property var resizeShadow: null
+  readonly property int resizeDuration: Style.animationDuration
+  readonly property bool resizing: shownHeightAnimation.running || resizeGlitch.active
+  // The settled height. implicitHeight stays the target, so a host slot sized
+  // from it makes room (or closes it) on its own clock while the card eases.
+  property real shownHeight: implicitHeight
+
+  function stopResize() {
+    resizeGlitch.stop()
+  }
+
+  onImplicitHeightChanged: {
+    if (root.resizeAnimated && root.resizeDuration > 0)
+      resizeGlitch.begin(Qt.rect(0, 0, root.width, root.height), Qt.rect(0, 0, root.width, root.implicitHeight))
+  }
+
+  Behavior on shownHeight {
+    enabled: root.resizeAnimated && root.resizeDuration > 0
+    NumberAnimation {
+      id: shownHeightAnimation
+      duration: root.resizeDuration
+      easing.type: Easing.OutCubic
+    }
+  }
 
   signal closeRequested()
   signal cardClicked()
@@ -73,10 +121,26 @@ BorderSurface {
   // Add vertical border insets so mainColumn (inset by border on top/left/right)
   // doesn't push content under the bottom edge.
   implicitHeight: mainColumn.implicitHeight + borderTop + borderBottom
+  height: shownHeight
   radius: cornerRadius
   color: Color.notifications.background
   borderSpec: urgency === 2 ? urgentBorderSpec : cardBorderSpec
+  borderShown: !resizeGlitch.chromeHidden
   clip: true
+
+  // Declared before the content so the lit cells sit underneath the glyphs.
+  // Idle outside a beat: BootGlitch only draws while its own animations run.
+  BootGlitch {
+    id: bodyGlitch
+    anchors.fill: parent
+    theme: root.glitchTheme
+    strength: 0.52
+    density: 0.24
+    split: 0.88
+    corner: root.radius
+    openDuration: Style.animationDuration
+    resolutionPixels: root.glitchResolution
+  }
 
   HoverHandler { id: hoverTracker }
 
@@ -104,6 +168,28 @@ BorderSurface {
     anchors.leftMargin: root.borderLeft
     anchors.rightMargin: root.borderRight
     spacing: 0
+    // Only a growing resize glitches the live content; a shrink leaves it
+    // unlayered so fx/ResizeGlitch's snapshot keeps reading the item itself.
+    layer.enabled: resizeGlitch.growing
+    layer.smooth: false
+    layer.effect: ContentGlitch {
+      sectionReveal: true
+      // A resize glitch sweeps away from the edge it uncovers.
+      sectionDirectional: true
+      progress: resizeGlitch.progress
+      resolutionPixels: root.glitchResolution
+      direction: resizeGlitch.direction
+      seed: resizeGlitch.seed
+      morphMaskEnabled: true
+      // Column-local pixels to settled-card coordinates.
+      morphOrigin: Qt.vector2d(mainColumn.x, mainColumn.y)
+      morphFromRect: resizeGlitch.fromVector
+      morphToRect: resizeGlitch.toVector
+      morphEffectRect: resizeGlitch.effectVector
+      morphPixelScale: resizeGlitch.pixelScale
+      corner: 0
+      accent: root.glitchTheme.accent
+    }
 
     // Text content.
     RowLayout {
@@ -192,4 +278,16 @@ BorderSurface {
     }
   }
 
+  // Times the content to the moving edge: a grow constructs the strip the
+  // bottom edge uncovers (through mainColumn's layer above), a shrink
+  // dissolves the lines it drops (drawn here, clipped by the card).
+  ResizeGlitch {
+    id: resizeGlitch
+    content: mainColumn
+    contentOrigin: Qt.point(mainColumn.x, mainColumn.y)
+    paintedSize: Qt.size(root.width, root.height)
+    duration: root.resizeDuration
+    shadow: root.resizeShadow
+    accent: root.glitchTheme.accent
+  }
 }

@@ -76,10 +76,9 @@ Item {
     var out = EmojiSearch.filterEmojis(root.emojis, root.filterText, 1000)
     root.filteredEmojis = out
 
-    displayModel.clear()
-    for (var j = 0; j < out.length; j++) {
-      displayModel.append({ emoji: out[j].e, index: j })
-    }
+    KeyedModel.sync(displayModel, out.map(function(entry) {
+      return { emoji: entry.e }
+    }), "emoji")
 
     if (displayModel.count === 0) selectedIndex = 0
     else if (selectedIndex >= displayModel.count) selectedIndex = displayModel.count - 1
@@ -158,188 +157,178 @@ Item {
     path: root.omarchyPath + "/shell/plugins/emojis/emojis.json"
     onLoaded: root.loadEmojis(text())
   }
-  PanelWindow {
+
+  // The picker card: Ui/OverlayCard owns the open/close construct beat, the
+  // shadow and the scrim, the same as the launcher's; this supplies the size
+  // and the content.
+  OverlayCard {
     id: panel
-    visible: root.opened
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.opened
     WlrLayershell.namespace: "omarchy-emojis"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    exclusionMode: ExclusionMode.Ignore
+    // The grid follows the search at once; only the card eases to it.
+    contentGlitch: false
+    onOutsideClicked: root.dismiss()
 
-    Rectangle {
+    cardWidth: root.cardWidth
+    cardHeight: root.cardHeight
+    cardColor: root.background
+    borderSpec: root.borderSpec
+    radius: root.frameCornerRadius
+    padding: root.contentMargin
+    scrim: root.scrim
+
+    Item {
+      id: keyCatcher
       anchors.fill: parent
-      color: root.scrim
+      focus: true
+
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          if (root.filterText) root.setFilter("")
+          else root.dismiss()
+          event.accepted = true
+        } else if (Util.editsFilter(event, root.filterText)) {
+          root.setFilter(Util.editedFilter(event, root.filterText))
+          event.accepted = true
+        } else if (event.key === Qt.Key_Left) {
+          root.select(-1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Right) {
+          root.select(1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Up) {
+          root.selectRow(-1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+          root.selectRow(1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageUp) {
+          root.selectPage(-1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_PageDown) {
+          root.selectPage(1)
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          if (root.cursorActive) root.activateIndex(root.selectedIndex)
+          else if (displayModel.count > 0) root.cursorActive = true
+          event.accepted = true
+        } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+          root.setFilter(root.filterText + event.text)
+          event.accepted = true
+        }
+      }
     }
 
-    MouseArea {
+    Column {
       anchors.fill: parent
-      onClicked: root.dismiss()
-    }
+      anchors.topMargin: panel.card.contentTopInset
+      anchors.rightMargin: panel.card.contentRightInset
+      anchors.bottomMargin: panel.card.contentBottomInset
+      anchors.leftMargin: panel.card.contentLeftInset
+      spacing: root.contentSpacing
 
-    BorderSurface {
-      id: card
-      width: root.cardWidth
-      height: root.cardHeight
-      radius: root.frameCornerRadius
-      anchors.centerIn: parent
-      color: root.background
-      borderSpec: root.borderSpec
-      shadow: true
-      padding: root.contentMargin
+      Rectangle {
+        width: parent.width
+        height: root.headerHeight
+        radius: root.cornerRadius
+        color: "transparent"
 
-      MouseArea { anchors.fill: parent; onClicked: {} }
-
-      Item {
-        id: keyCatcher
-        anchors.fill: parent
-        focus: true
-
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Escape) {
-            if (root.filterText) root.setFilter("")
-            else root.dismiss()
-            event.accepted = true
-          } else if (Util.editsFilter(event, root.filterText)) {
-            root.setFilter(Util.editedFilter(event, root.filterText))
-            event.accepted = true
-          } else if (event.key === Qt.Key_Left) {
-            root.select(-1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Right) {
-            root.select(1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Up) {
-            root.selectRow(-1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Down) {
-            root.selectRow(1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageUp) {
-            root.selectPage(-1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_PageDown) {
-            root.selectPage(1)
-            event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (root.cursorActive) root.activateIndex(root.selectedIndex)
-            else if (displayModel.count > 0) root.cursorActive = true
-            event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
-            root.setFilter(root.filterText + event.text)
-            event.accepted = true
-          }
+        Text {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.filterText || "Search emojis…"
+          color: root.foreground
+          opacity: root.filterText ? 1 : 0.58
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.heading
+          elide: Text.ElideRight
         }
       }
 
-      Column {
-        anchors.fill: parent
-        anchors.topMargin: card.contentTopInset
-        anchors.rightMargin: card.contentRightInset
-        anchors.bottomMargin: card.contentBottomInset
-        anchors.leftMargin: card.contentLeftInset
-        spacing: root.contentSpacing
+      Item {
+        width: parent.width
+        height: parent.height - root.headerHeight - root.contentSpacing
 
-        Rectangle {
-          width: parent.width
-          height: root.headerHeight
-          radius: root.cornerRadius
-          color: "transparent"
+        GridView {
+          id: resultGrid
+          anchors.fill: parent
+          model: displayModel
+          clip: true
+          cellWidth: root.cellWidth
+          cellHeight: root.cellHeight
+          boundsBehavior: Flickable.StopAtBounds
+          move: rowMotion.move
+          displaced: rowMotion.displaced
 
-          Text {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.filterText || "Search emojis…"
-            color: root.foreground
-            opacity: root.filterText ? 1 : 0.58
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.heading
-            elide: Text.ElideRight
+          RowMotion { id: rowMotion }
+
+          delegate: ListItem {
+            id: cell
+            required property int index
+            required property string emoji
+
+            hasCursor: root.cursorActive && index === root.selectedIndex
+
+            width: root.cellWidth
+            height: root.cellHeight
+            radius: root.cornerRadius
+            // A square grid cell, not a row: the glyph centres across the
+            // whole cell instead of sitting in the standard content band.
+            contentX: 0
+            contentWidth: width
+
+            content: Text {
+              text: cell.emoji
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.display
+              anchors.centerIn: parent
+              horizontalAlignment: Text.AlignHCenter
+              verticalAlignment: Text.AlignVCenter
+            }
+
+            MouseArea {
+              id: mouseArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onContainsMouseChanged: if (containsMouse) {
+                root.cursorActive = true
+                root.selectedIndex = index
+              }
+              onClicked: {
+                root.cursorActive = true
+                root.selectedIndex = index
+                root.activateIndex(index)
+              }
+            }
           }
         }
 
-        Item {
-          width: parent.width
-          height: parent.height - root.headerHeight - root.contentSpacing
+        Column {
+          anchors.centerIn: parent
+          spacing: Style.space(8)
+          visible: displayModel.count === 0
 
-          GridView {
-            id: resultGrid
-            anchors.fill: parent
-            model: displayModel
-            clip: true
-            cellWidth: root.cellWidth
-            cellHeight: root.cellHeight
-            boundsBehavior: Flickable.StopAtBounds
-
-            delegate: ListItem {
-              id: cell
-              required property int index
-              required property string emoji
-
-              hasCursor: root.cursorActive && index === root.selectedIndex
-
-              width: root.cellWidth
-              height: root.cellHeight
-              radius: root.cornerRadius
-              // A square grid cell, not a row: the glyph centres across the
-              // whole cell instead of sitting in the standard content band.
-              contentX: 0
-              contentWidth: width
-
-              content: Text {
-                text: cell.emoji
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.display
-                anchors.centerIn: parent
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-              }
-
-              MouseArea {
-                id: mouseArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onContainsMouseChanged: if (containsMouse) {
-                  root.cursorActive = true
-                  root.selectedIndex = index
-                }
-                onClicked: {
-                  root.cursorActive = true
-                  root.selectedIndex = index
-                  root.activateIndex(index)
-                }
-              }
-            }
+          Text {
+            text: "󰈉"
+            color: root.selectedText
+            opacity: 0.8
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.displayLarge
+            horizontalAlignment: Text.AlignHCenter
+            width: parent.width
           }
 
-          Column {
-            anchors.centerIn: parent
-            spacing: Style.space(8)
-            visible: displayModel.count === 0
-
-            Text {
-              text: "󰈉"
-              color: root.selectedText
-              opacity: 0.8
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.displayLarge
-              horizontalAlignment: Text.AlignHCenter
-              width: parent.width
-            }
-
-            Text {
-              text: "No matches for “" + root.filterText + "”"
-              color: root.foreground
-              opacity: 0.7
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              horizontalAlignment: Text.AlignHCenter
-              width: parent.width
-            }
+          Text {
+            text: "No matches for “" + root.filterText + "”"
+            color: root.foreground
+            opacity: 0.7
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.title
+            horizontalAlignment: Text.AlignHCenter
+            width: parent.width
           }
         }
       }

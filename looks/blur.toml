@@ -1,0 +1,4 @@
+# Look: "blur" -- the original frosted design.
+# shell.toml already holds this look's values (0.70 surfaces behind Hyprland's
+# native blur), so there is nothing to override. The compositor half is
+# ~/.config/hypr/looks/blur.lua.

@@ -95,6 +95,10 @@ QtObject {
   readonly property QtObject panels: QtObject {
     id: panelColors
     property color background: root.composed(root.panelKey("background"), root.panelKey("background-alpha"), root.background, 1.0)
+    // A panel that has left the frame and paints its own card. It falls back
+    // to `background`; a look whose compositor effect does not reach such a
+    // card (xdg popups get no glass) sets `detached-background-alpha` denser.
+    property color detachedBackground: Util.alpha(background, root.pickAlpha(root.panelKey("detached-background-alpha"), background.a))
     property color text: root.pick(root.panelKey("text"), root.foreground)
     property color border: root.composed(root.panelKey("border"), root.panelKey("border-alpha"), root.accent, 1.0)
   }
@@ -197,6 +201,10 @@ QtObject {
   property var themeShellValues: ({})
   property var userShellValues: ({})
   property var projectShellValues: ({})
+  // The active look's surface overrides (look.toml, written by
+  // ~/.config/hypr/scripts/look from looks/<look>.toml). Merged last: a look
+  // retunes surface alphas to match its compositor effect.
+  property var lookShellValues: ({})
 
   // Single TOML walker for shell.toml. Both Color (surface roles) and Style
   // (typography, spacing, bar, control states) consume the resulting dict.
@@ -235,6 +243,7 @@ QtObject {
     for (var tk in themeShellValues) merged[tk] = themeShellValues[tk]
     for (var uk in userShellValues) merged[uk] = userShellValues[uk]
     for (var pk in projectShellValues) merged[pk] = projectShellValues[pk]
+    for (var lk in lookShellValues) merged[lk] = lookShellValues[lk]
     shellValues = merged
     Style.applyShellValues(merged)
   }
@@ -251,6 +260,11 @@ QtObject {
 
   function loadProjectShell(raw) {
     projectShellValues = parseShell(raw)
+    mergeShell()
+  }
+
+  function loadLookShell(raw) {
+    lookShellValues = parseShell(raw)
     mergeShell()
   }
 
@@ -288,13 +302,26 @@ QtObject {
   }
   // Highest-priority override colocated with this user-owned Quickshell fork.
   // This is the canonical home for its visual settings and hot-reloads on save.
+  // Read from the running config root (the live shell runs with
+  // `-p ~/.config/quickshell`), so a headless test root reads its own copy.
   property FileView projectShellFile: FileView {
     id: projectShellFile
-    path: root.home + "/.config/quickshell/shell.toml"
+    path: Quickshell.shellDir + "/shell.toml"
     watchChanges: true
     printErrors: false
     onLoaded: root.loadProjectShell(text())
     onFileChanged: reload()
     onLoadFailed: root.loadProjectShell("")
+  }
+  // The active look, layered over everything above. Absent means "no look
+  // overrides": the shell.toml values stand as written.
+  property FileView lookShellFile: FileView {
+    id: lookShellFile
+    path: Quickshell.shellDir + "/look.toml"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.loadLookShell(text())
+    onFileChanged: reload()
+    onLoadFailed: root.loadLookShell("")
   }
 }

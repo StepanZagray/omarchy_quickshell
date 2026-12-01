@@ -2,7 +2,8 @@
 # Omarchy's machine-level override. This file is colocated with the custom
 # Quickshell fork, survives theme switches, and hot-reloads on save.
 #
-# This ports the design of ~/.config/quickshell/desktop onto Omarchy's shell.
+# This ports the design of the previous standalone desktop shell (since removed
+# from this repo) onto Omarchy's shell.
 #
 # Palette mapping from that shell's Palette.js to Omarchy's role names:
 #
@@ -27,9 +28,9 @@
 # keys are deliberately left unset rather than written as theme-locked hex.
 
 [bar]
-# Glass. The frame that used to paint this at paper alpha 0.70 is gone, so the
-# bar carries its own translucency and Hyprland blurs it
-# (hypr/looknfeel.lua sets layer_rule blur + ignore_alpha 0.4 on omarchy-bar).
+# Translucent. These are the values of the "blur" look (Hyprland's native blur
+# behind 0.70 surfaces). The active look layers its own surface alphas on top
+# from look.toml -- see looks/README.md; tune glass in looks/glass.toml, not here.
 background       = "background"
 background-alpha = 0.7
 # Match the shared top-frame rail so the bar and frame use one cross-axis.

@@ -30,7 +30,7 @@ Item {
   property string backgroundPath: ""
   property int backgroundVersion: 0
   // The adopted lock composition — see plugins/lock/LockView.qml for the
-  // alternatives and tools/design-lab/pages/LockPage.qml to compare them.
+  // alternatives.
   // Held in one place so the preview cannot drift from the real lock.
   readonly property string lockVariant: "stack"
   property string lastEvent: "init"

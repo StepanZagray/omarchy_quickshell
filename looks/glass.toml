@@ -1,0 +1,67 @@
+# Look: "glass" -- shell surfaces tuned for hyprglass Liquid Glass.
+# Layered over shell.toml while this look is active (copied to ../look.toml by
+# ~/.config/hypr/scripts/look). The compositor half is
+# ~/.config/hypr/looks/glass.lua; the two are one design:
+#
+#   * The glass is a dark turbid liquid -- no blur. The plugin scatters and
+#     dims what is behind a pane, and the surface on top is the theme
+#     background at 0.55 (0.60 on the thin bar and frame rail, whose text is
+#     small). Over a white window that gives shell text about 5.5:1 (the blur
+#     look gave 3.3:1). Lower values show more of the liquid; raise them
+#     together with glass.lua's adaptive_dim if text ever feels weak.
+#   * glass.lua cuts each layer into glass / not-glass by alpha: mask_threshold
+#     0.38 (0.50 on scrim layers). Keep surfaces above it and everything that is
+#     not a surface -- shadows, state washes -- below it.
+
+[bar]
+background-alpha = 0.60
+
+[frame]
+# The frame rail and its attached pockets (shell.qml chromeTheme.bg).
+background-alpha = 0.60
+
+[popups]
+background-alpha = 0.55
+# A panel detached from the frame is an xdg popup, which the plugin does not
+# glass: nothing frosts what is behind it, so it carries its own density.
+detached-background-alpha = 0.86
+# The glass draws its own lit bevel on the rim; the hairline only has to hold
+# the edge where the bevel is in shade.
+border-alpha = 0.14
+
+[tooltip]
+# Tooltips are popups too: no glass behind them, so nearly solid.
+background-alpha = 0.92
+border-alpha = 0.14
+
+[notifications]
+background-alpha = 0.55
+border-alpha = 0.14
+
+[menu]
+background-alpha = 0.55
+border-alpha = 0.14
+# A light dim only: the card is the glass, the desktop behind stays sharp.
+# glass.lua's 0.50 threshold is derived from this value and the card alpha.
+scrim-alpha = 0.24
+selected-background-alpha = 0.22
+
+[polkit]
+background-alpha = 0.55
+border-alpha = 0.14
+scrim-alpha = 0.24
+
+[controls]
+# The backdrop under glass is never one flat colour, so state washes step up
+# to stay distinguishable from it. All stay below the 0.38 glass cut.
+normal-fill-alpha       = 0.05
+normal-border-alpha     = 0.14
+hover-cursor-fill-alpha = 0.11
+focus-fill-alpha        = 0.11
+selected-fill-alpha     = 0.22
+pressed-fill-alpha      = 0.26
+selection-fill-alpha    = 0.32
+# Supporting text is lifted one step: 0.62 / 0.42 measured 4.1:1 and 2.5:1 on
+# this palette even on a solid surface.
+secondary-text-alpha = 0.72
+tertiary-text-alpha  = 0.56

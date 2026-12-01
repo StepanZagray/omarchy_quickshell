@@ -1,7 +1,7 @@
 import QtQuick
 
-// Masks a layer texture to a squircle silhouette. Used by SquircleRect when
-// clipContents is enabled (album art, thumbnails).
+// Masks a layer texture to a squircle silhouette. Used by SquircleClipHost to
+// clip children (album art, thumbnails) to the shell's corner family.
 ShaderEffect {
     id: fx
 

@@ -1,9 +1,8 @@
 // Turns one amplitude into a band frame for Ui/SoundVisualizer.
 //
-// FALLBACK AND LAB SOURCE ONLY. Production uses Ui/SpectrumBands, a real FFT
-// of the sink's monitor; this is what the media widget falls back to when
-// that analyser cannot run (no C compiler or pw-record), and what the design
-// lab drives for reproducible stills.
+// FALLBACK ONLY. Production uses Ui/SpectrumBands, a real FFT of the sink's
+// monitor; this is what the media widget falls back to when that analyser
+// cannot run (no C compiler or pw-record).
 //
 // READ THIS BEFORE TRUSTING THE OUTPUT. This is NOT an FFT. PipeWire's
 // PwNodePeakMonitor reports a single loudness number per frame — how loud the
@@ -23,7 +22,7 @@
 //
 // For real bands use Ui/SpectrumBands (bin/omarchy-spectrum, system-wide
 // off the default sink). `cliamp visstream` is another real source, but only
-// while cliamp is the player (see winamp-background/shell.qml).
+// while cliamp is the player (see extras/winamp-background/shell.qml).
 import QtQuick
 import qs.Commons
 
@@ -41,13 +40,13 @@ QtObject {
     // Peak monitors sit low for ordinary listening levels — normal music
     // rarely pushes `peak` past ~0.35 — so a linear map leaves the strip
     // permanently asleep. This is the same perceptual lift
-    // winamp-background/shell.qml applies to cliamp's bands.
+    // extras/winamp-background/shell.qml applies to cliamp's bands.
     readonly property real drive: Math.pow(Math.max(0, Math.min(1, root.level)), 0.55)
 
     // ------------------------------------------------------------- output
     property var bands: []
 
-    // Pure function of (phase, level), which is what lets the design lab
+    // Pure function of (phase, level), which is what lets a test fixture
     // render a reproducible still of exactly what production will paint.
     function frameAt(phase, level) {
         var n = Math.max(1, root.bandCount);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pixel regression for the standing media lab. --captures DIR reuses freshly
+# Pixel regression for the media artwork glow fixture. --captures DIR reuses freshly
 # rendered media-glow{,-changed,-off}.png evidence instead of rendering again.
 set -euo pipefail
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,7 +10,7 @@ else
   trap 'rm -r -- "$captures"' EXIT
   for variant in probe probe-changed probe-off; do
     suffix="${variant#probe}"
-    "$root_dir/tools/design-lab/render-headless.sh" -p media -v "$variant" \
+    "$root_dir/tools/headless/render.sh" -f "$root_dir/tests/fixtures/panels/media.qml" -v "$variant" \
       -o "$captures/media-glow$suffix.png"
   done
 fi
@@ -32,7 +32,7 @@ assert 'variant:' not in block, 'BarWidget now overrides the glow variant; the p
 # The probe sheet renders ArtworkGlow's default variant. If the two drift the
 # pixel assertions below still pass while guarding something nobody ships.
 glow_default = (root / 'fx/ArtworkGlow.qml').read_text()
-page = (root / 'tools/design-lab/pages/MediaPage.qml').read_text()
+page = (root / 'tests/fixtures/panels/media.qml').read_text()
 shipped = glow_default.split('property string variant:', 1)[1].split('\n', 1)[0].strip().strip('"')
 probed = page.split('readonly property string productionVariant:', 1)[1].split('\n', 1)[0].strip().strip('"')
 assert shipped == probed, f'Probe sheet guards {probed!r} but ArtworkGlow ships {shipped!r}'

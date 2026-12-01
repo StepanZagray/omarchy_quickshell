@@ -57,7 +57,10 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "\uf021"
-    slotSize: Style.bar.statusSlot
+    // Same slot as every other icon button on the bar. It used to take the
+    // narrower status slot, which made it the one button in the row that did
+    // not line up with its neighbours.
+    slotSize: Style.bar.iconSlot
     fontSize: Style.font.caption
     tooltipText: "Pending Omarchy Updates"
     onPressed: root.runUpdate()

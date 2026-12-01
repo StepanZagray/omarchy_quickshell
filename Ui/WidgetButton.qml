@@ -1,4 +1,4 @@
-import "../fx"
+import qs.fx
 import QtQuick
 import qs.Commons
 

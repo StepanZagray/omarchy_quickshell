@@ -10,7 +10,7 @@ import qs.Commons
 // Defaults bind to qs.Commons.Color so a caller with no theme overrides
 // just works; foreground / accent / selectionTint can be overridden per
 // instance. activeFocus and mouse hover / panel cursor use the same
-// hover-cursor defaults, so text inputs match Button, Toggle, and Dropdown.
+// hover-cursor defaults, so text inputs match Button and ToggleSwitch.
 //
 // Sizing is driven by font.pixelSize + verticalPadding. The default 30px
 // implicitHeight fits dialog forms; inline callers (wifi's row-embedded

@@ -36,7 +36,7 @@ require shell.qml 'if \(shell\.screensaverActive\) return false'
 
 # Service-owned overlays cannot draw above the saver. The session lock is
 # intentionally exempt so the saver-to-lock transition remains functional.
-require plugins/notifications/Service.qml 'service\.shell\.screensaverActive'
+require plugins/notifications/NotificationToasts.qml 'service\.shell\.screensaverActive'
 require plugins/polkit/PolkitAgent.qml 'root\.shell\.screensaverActive'
 forbid plugins/lock/Service.qml 'screensaverActive'
 

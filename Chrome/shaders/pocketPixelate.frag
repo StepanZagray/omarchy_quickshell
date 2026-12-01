@@ -117,6 +117,11 @@ void morphZones(vec2 p, vec4 fromRect, vec4 toRect, float inset, float outset,
         removal = 1.0;
 }
 
+// The open ladder itself (32 px blocks resolving to 1), the scale
+// fx/ResizeGlitch gives a panel's own resize (its `pixelScale`), so a handoff,
+// a resize and an open all build new area alike.
+const float MORPH_PIXEL_SCALE = 1.0;
+
 float resolutionPixelsAt(float progress) {
     float quality = pow(clamp(progress, 0.0, 1.0), 3.0);
     float levelPosition = quality * 5.0;
@@ -244,11 +249,18 @@ void main() {
             fragColor = texture(source, qt_TexCoord0) * qt_Opacity;
             return;
         }
-        progress = addition >= removal
-            ? clamp(morphPhase, 0.0, 1.0)
-            : 1.0 - clamp(morphPhase, 0.0, 1.0);
-        quality = pow(progress, 3.0);
-        block = resolutionPixelsAt(progress);
+        // Coverage rides the edge: `morphPhase` is Chrome/FrameBorder's
+        // OutCubic-eased morphProgress, the share of the way the edge has
+        // travelled. The block ladder rides the beat's clock, recovered by
+        // inverting OutCubic, so a handoff steps 32 -> 1 at the pace of
+        // open/close, exactly as fx/ResizeGlitch does for a panel's resize.
+        float edge = clamp(morphPhase, 0.0, 1.0);
+        float clock = 1.0 - pow(1.0 - edge, 1.0 / 3.0);
+        bool adding = addition >= removal;
+        progress = adding ? edge : 1.0 - edge;
+        float ladder = adding ? clock : 1.0 - clock;
+        quality = pow(ladder, 3.0);
+        block = max(1.0, resolutionPixelsAt(ladder) * MORPH_PIXEL_SCALE);
         coverageOrigin = morphEffect.xy;
         coverageSize = max(morphEffect.zw, vec2(1.0));
         retainedMorphPixel = insideRect(px, morphFrom)

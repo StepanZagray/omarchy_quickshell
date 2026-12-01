@@ -1,46 +1,63 @@
 module qs.Ui
+# Import with `import qs.Ui`. Groups below match the "Which component do I use"
+# table in ARCHITECTURE.md. Keep entries unindented: tests grep `^Name 1.0 ...`.
+# Ui/visualizer/*Form.qml are internal to SoundVisualizer and not exported.
 
-BarIndicator 1.0 BarIndicator.qml
-BarIconButton 1.0 BarIconButton.qml
+# Bar: widget base, bar buttons, the bar window, the active underline/row rail
 BarWidget 1.0 BarWidget.qml
-BorderOverlay 1.0 BorderOverlay.qml
-BorderSurface 1.0 BorderSurface.qml
-Button 1.0 Button.qml
+BarIconButton 1.0 BarIconButton.qml
+BarIndicator 1.0 BarIndicator.qml
+WidgetButton 1.0 WidgetButton.qml
 EdgeSpillWindow 1.0 EdgeSpillWindow.qml
-ButtonGroup 1.0 ButtonGroup.qml
-ConfirmDialog 1.0 ConfirmDialog.qml
-InteractiveContainer 1.0 InteractiveContainer.qml
-ListItem 1.0 ListItem.qml
-Dropdown 1.0 Dropdown.qml
-Glitch 1.0 Glitch.qml
 IndicatorLine 1.0 IndicatorLine.qml
-HoverGlitchEffect 1.0 HoverGlitchEffect.qml
-KeyboardPanel 1.0 KeyboardPanel.qml
-LevelMeter 1.0 LevelMeter.qml
-LegacyButton 1.0 LegacyButton.qml
-MultiSelect 1.0 MultiSelect.qml
-NumberField 1.0 NumberField.qml
-OpticalGlyph 1.0 OpticalGlyph.qml
+
+# Panel windows: IPC lifecycle base, bar-anchored panel (PanelCard: Tray only)
 Panel 1.0 Panel.qml
-PanelActionButton 1.0 PanelActionButton.qml
 PanelController 1.0 PanelController.qml
-PanelKeyCatcher 1.0 PanelKeyCatcher.qml
+KeyboardPanel 1.0 KeyboardPanel.qml
+PanelCard 1.0 PanelCard.qml
+ScreenMoveRemap 1.0 ScreenMoveRemap.qml
+
+# Overlays: modal cards, confirm, speed test, tooltips
+OverlayCard 1.0 OverlayCard.qml
+ConfirmDialog 1.0 ConfirmDialog.qml
+SpeedTestOverlay 1.0 SpeedTestOverlay.qml
+PanelToolTip 1.0 PanelToolTip.qml
+TooltipBubble 1.0 TooltipBubble.qml
+
+# Panel content: hero, sections, sliders, text, switches, status phrases
 PanelHero 1.0 PanelHero.qml
 PanelSectionHeader 1.0 PanelSectionHeader.qml
 PanelSeparator 1.0 PanelSeparator.qml
 PanelSlider 1.0 PanelSlider.qml
-PeakBands 1.0 PeakBands.qml
 SliderRow 1.0 SliderRow.qml
+TextField 1.0 TextField.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+PhraseSwap 1.0 PhraseSwap.qml
+MarqueeText 1.0 MarqueeText.qml
+
+# Rows: every list row is ListItem; hover-only sections are InteractiveContainer;
+# every list that changes moves through RowMotion
+ListItem 1.0 ListItem.qml
+RowMotion 1.0 RowMotion.qml
+RowFadeIn 1.0 RowFadeIn.qml
+InteractiveContainer 1.0 InteractiveContainer.qml
+
+# Buttons
+Button 1.0 Button.qml
+PanelActionButton 1.0 PanelActionButton.qml
+
+# Readouts (never glow) and glyphs
+LevelMeter 1.0 LevelMeter.qml
 SoundVisualizer 1.0 SoundVisualizer.qml
 SpectrumBands 1.0 SpectrumBands.qml
-PanelToolTip 1.0 PanelToolTip.qml
+PeakBands 1.0 PeakBands.qml
+OpticalGlyph 1.0 OpticalGlyph.qml
+
+# Surfaces: squircle fill + border spec
+BorderSurface 1.0 BorderSurface.qml
+BorderOverlay 1.0 BorderOverlay.qml
+
+# Input helpers
+PanelKeyCatcher 1.0 PanelKeyCatcher.qml
 PointerMoveGate 1.0 PointerMoveGate.qml
-ScreenMoveRemap 1.0 ScreenMoveRemap.qml
-PanelCard 1.0 PanelCard.qml
-SearchableDropdown 1.0 SearchableDropdown.qml
-SpeedTestOverlay 1.0 SpeedTestOverlay.qml
-TextField 1.0 TextField.qml
-TooltipBubble 1.0 TooltipBubble.qml
-Toggle 1.0 Toggle.qml
-ToggleSwitch 1.0 ToggleSwitch.qml
-WidgetButton 1.0 WidgetButton.qml

@@ -13,32 +13,32 @@ Hosting everything inside one shell means:
 - third-party plugins can be loaded from disk without changing any source
   code in Omarchy itself
 
-The runtime layout:
+The runtime layout (module map, data flow and "where to look" index:
+[ARCHITECTURE.md](ARCHITECTURE.md)):
 
 ```
 ~/.config/quickshell/
-  shell.qml              entry point (ShellRoot)
+  shell.qml              entry point (ShellRoot): config, registries, Loaders, `shell` IPC
+  shell.toml             project-local style layer over the theme's shell.toml
+  Commons/               qs.Commons singletons: Style, Color, Border, Util
+  Ui/                    qs.Ui widgets (grouped in Ui/qmldir); Ui/visualizer/ = SoundVisualizer forms
+  fx/                    qs.fx: glitch/transition timelines, shadows, glow, squircles, shaders
+  Chrome/                desktop frame + panel pockets (ChromeState, ShellVisual, FrameBorder, WidgetBorder)
   services/
     PluginRegistry.qml   discovers, validates plugins, looks up enabled state in shell.json
     BarWidgetRegistry.qml unified registry for bar widgets (1p + 3p)
-  plugins/
-    bar/                 first-party plugins (see plugins/README.md)
-    image-picker/
-    menu/
-    notifications/
-    panels/
-      audio/
-      bluetooth/
-      monitor/
-      network/
-      power/
-      weather/
-    agents/
-    services/
-      battery/
-      idle/
-    osd/
-    polkit/
+    AppLibrary.qml       desktop-entry library for the launcher
+  plugins/               first-party plugins (see plugins/README.md)
+    bar/  menu/  clipboard/  emojis/  image-picker/  reminders/  polkit/  lock/
+    notifications/  osd/  agents/  system-menu/  dev-gallery/  background/
+    panels/              audio bluetooth clock disk-speedtest dropbox monitor network
+                         power speedtest tailscale weather wifiqr
+    services/            battery idle media nightlight
+  bin/                   PATH overrides (omarchy-launch-shell, omarchy-shell, ...)
+  tests/                 model, contract and headless visual tests (see tests/README.md)
+  tools/headless/        render.sh: isolated headless renderer for fixtures
+  extras/                standalone side shells, not loaded by the main shell
+                         (see extras/README.md)
 ```
 
 The plugin discovery path is documented in [plugins/README.md](plugins/README.md).
@@ -77,7 +77,7 @@ Supported `kinds`:
 |--------------|--------------------------------------------------------------|
 | `bar-widget` | A component that the active bar can drop into a section      |
 | `panel`      | A persistent or summoned floating window (e.g. OSD)          |
-| `overlay`    | A fullscreen overlay (e.g. background switcher)              |
+| `overlay`    | A fullscreen overlay (e.g. clipboard, emoji picker)          |
 | `menu`       | A summoned menu surface                                      |
 | `service`    | A headless singleton, no UI                                  |
 | `bar`        | A full bar option that can replace the built-in `omarchy.bar` |
@@ -191,8 +191,8 @@ Direct invocation:
 quickshell ipc -p ~/.config/quickshell call shell ping
 ```
 
-Hyprland autostart launches the shell directly with `quickshell -p
-~/.config/quickshell`. Use `omarchy-restart-shell` to stop every running
+Hyprland autostart runs `omarchy-launch-shell` (this repo's `bin/` copy wins
+via `PATH`), which supervises `quickshell -n -p ~/.config/quickshell`. Use `omarchy-restart-shell` to stop every running
 instance of that config and launch one fresh shell process.
 
 A convenience wrapper, [`omarchy-shell`](bin/omarchy-shell), forwards IPC

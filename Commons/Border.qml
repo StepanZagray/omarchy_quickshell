@@ -179,6 +179,12 @@ QtObject {
   }
 
   function controlColor(prefix, foreground, accent, urgent) {
+    // "pressed" and "disabled" used to fall through to the normal branch, so
+    // Border.controlSpec("pressed", …) silently returned the idle spec and the
+    // pressed tokens on Style had no way to reach a border. Both are real
+    // states now; the ladder lives on Style.controlStateName.
+    if (prefix === "disabled") return Style.normalStateColor(foreground, accent, urgent)
+    if (prefix === "pressed") return Style.pressedStateColor(foreground, accent, urgent)
     if (prefix === "focus") return Style.focusStateColor(foreground, accent, urgent)
     if (prefix === "hover-cursor") return Style.hoverStateColor(foreground, accent, urgent)
     if (prefix === "selected") return Style.selectedStateColor(foreground, accent, urgent)
@@ -186,6 +192,8 @@ QtObject {
   }
 
   function controlAlpha(prefix) {
+    if (prefix === "disabled") return Style.disabledBorderAlpha
+    if (prefix === "pressed") return Style.hoverBorderAlpha
     if (prefix === "focus") return Style.focusBorderAlpha
     if (prefix === "hover-cursor") return Style.hoverBorderAlpha
     if (prefix === "selected") return Style.selectedBorderAlpha
@@ -193,6 +201,8 @@ QtObject {
   }
 
   function controlFallbackWidth(prefix) {
+    if (prefix === "disabled") return Style.normalBorderWidth
+    if (prefix === "pressed") return Style.hoverBorderWidth
     if (prefix === "focus") return Style.focusBorderWidth
     if (prefix === "hover-cursor") return Style.hoverBorderWidth
     if (prefix === "selected") return Style.selectedBorderWidth

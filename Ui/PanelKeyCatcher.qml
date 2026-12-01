@@ -6,14 +6,15 @@ import QtQuick
 // key handling lives here.
 //
 // Usage:
-//   Common.KeyboardPanel {
+//   KeyboardPanel {
 //     ...
 //     PanelKeyCatcher {
 //       anchors.fill: parent
 //       onMoveRequested: function(dx, dy) { root.moveCursor(dx, dy) }
 //       onActivateRequested: root.activateCursor()
 //       onCloseRequested: root.close()
-//       onDeleteRequested: root.deleteSelected()
+//       deleteKeyEnabled: true   // opt in to bare `x`
+//       onDeleteRequested: root.confirmDeleteSelected()
 //       onTextKey: function(t) { if (t === "r") root.refresh() }
 //
 //       Column { ... panel content ... }
@@ -34,6 +35,12 @@ Item {
   id: root
 
   property bool blocked: false
+  // Opt-in: bare `x` fires deleteRequested. Off by default because in a panel
+  // navigated with j/k/h/l an unmodified letter is a movement key by habit,
+  // and the panels that own a delete are deleting saved credentials. Enable it
+  // only where deleteRequested lands in a confirmation dialog rather than
+  // straight on the destructive action.
+  property bool deleteKeyEnabled: false
 
   signal moveRequested(int dx, int dy)
   signal activateRequested()
@@ -75,7 +82,7 @@ Item {
     if (event.key === Qt.Key_Space) {
       activateRequested(); event.accepted = true; return
     }
-    if (event.text === "x" || event.text === "X") {
+    if (deleteKeyEnabled && (event.text === "x" || event.text === "X")) {
       deleteRequested(); event.accepted = true; return
     }
     if (event.text && event.text.length === 1) {

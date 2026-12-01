@@ -1,3 +1,7 @@
+// TEST-ONLY: no shell surface instantiates this component; it exists so
+// tests/tst_panelmorph.qml (qmltestrunner) can exercise PanelMorph.js retarget
+// and snap rules on a standalone timeline. Chrome/FrameBorder runs its own morph
+// timeline from the same PanelMorph.js helpers.
 import QtQuick
 import "PanelMorph.js" as PanelMorph
 import "PanelResolution.js" as PanelResolution

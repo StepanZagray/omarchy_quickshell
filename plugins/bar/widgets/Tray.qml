@@ -28,8 +28,9 @@ BarWidget {
   readonly property int trayItemGap: 0
   readonly property int trayJoinGap: 0
   readonly property int drawerExtent: drawerCount > 0 ? drawerCount * trayItemExtent + (drawerCount - 1) * trayItemGap : 0
-  // Match Waybar's group/tray-expander drawer transition-duration.
-  readonly property int animationDuration: 600
+  // Drawer slide: twice the shared beat (500 ms at the 250 ms base; was a
+  // 600 ms literal matching Waybar's tray-expander transition-duration).
+  readonly property int animationDuration: Math.round(Style.animationDuration * 2)
   property real revealProgress: expanded ? 1 : 0
   readonly property real revealExtent: drawerExtent * revealProgress
 

@@ -1,0 +1,36 @@
+module qs.fx
+# Import with `import qs.fx`. The JS helpers below are exposed as the namespaces
+# PanelMorph / PanelResolution / PanelTiming / Squircle; files inside fx/ keep
+# their relative `import "X.js" as X` lines. PanelMorphTransition is test-only.
+# Shaders live in fx/shaders/ (rebuild .qsb with fx/shaders/compile.sh).
+
+# Panel open/close: content timeline, glitch timeline, glitch passes
+PanelContentTransition 1.0 PanelContentTransition.qml
+PanelGlitchTransition 1.0 PanelGlitchTransition.qml
+ContentGlitch 1.0 ContentGlitch.qml
+BootGlitch 1.0 BootGlitch.qml
+PanelMorphTransition 1.0 PanelMorphTransition.qml
+
+# Resize beat (KeyboardPanel, PanelCard, ConfirmDialog, OverlayCard, OsdCard, NotificationCard)
+ResizeGlitch 1.0 ResizeGlitch.qml
+
+# Hover glitch (bar buttons): controller + layer effect
+Glitch 1.0 Glitch.qml
+HoverGlitchEffect 1.0 HoverGlitchEffect.qml
+
+# Shadow and glow (glow = selected or hover-cursor only)
+CardShadow 1.0 CardShadow.qml
+ChromeTransition 1.0 ChromeTransition.qml
+BorderGlow 1.0 BorderGlow.qml
+ArtworkGlow 1.0 ArtworkGlow.qml
+
+# Squircle silhouettes
+SquircleSurface 1.0 SquircleSurface.qml
+SquircleClipHost 1.0 SquircleClipHost.qml
+SquircleClipEffect 1.0 SquircleClipEffect.qml
+
+# JS curves and geometry
+PanelMorph 1.0 PanelMorph.js
+PanelResolution 1.0 PanelResolution.js
+PanelTiming 1.0 PanelTiming.js
+Squircle 1.0 Squircle.js

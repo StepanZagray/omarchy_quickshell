@@ -32,7 +32,8 @@ callback-starvation condition. The restored label has 292 bright pixels with
 the current theme. The test requires only that it be visible, not that exact
 count.
 
-Evidence is retained under `tools/design-lab/out/fullscreen-visibility/`:
+Evidence is written to the directory passed as the visual test's first argument
+(default: a fresh `/tmp/fullscreen-visibility.*`):
 
 - `unlocked-before.png` and `unlocked-before-proxy.log`: old behavior with an
   actual dropped frame callback, QML state restored, and no visible bar.

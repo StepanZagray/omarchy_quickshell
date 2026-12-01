@@ -102,18 +102,37 @@ Item {
             readonly property bool screenFullscreen: !!root.shell && typeof root.shell.screenHasFullscreen === "function"
                 && root.shell.screenHasFullscreen(modelData)
             readonly property bool frameAttached: !!root.shell && !!root.shell.chromeState && !screenFullscreen
-            readonly property int frameThickness: frameAttached ? root.shell.chromeState.frameThickness : Style.gapsOut
+            // Free-standing, each card casts its own shadow (OsdCard.shadow)
+            // into a surface that stops at the output edge, so it has to keep
+            // the tail's room clear or the compositor slices the shadow off
+            // flat — the same contract Ui/PanelCard's `edgeInset` keeps.
+            // `Style.gapsOut` alone is half of Hyprland's gap (2px on a
+            // 4px-gap setup), which pinned the chip into the very corner with
+            // its shadow cut on two sides the moment a window went fullscreen.
+            readonly property int freeEdgeInset: Math.max(Style.gapsOut, Style.shadow.spill)
+            readonly property int frameThickness: frameAttached ? root.shell.chromeState.frameThickness : freeEdgeInset
             readonly property int frameEdgeInset: frameAttached ? Style.space(2) : 0
             readonly property int joinRadius: frameAttached ? root.shell.frameCornerRadius : 0
             // Free-standing only — with no frame to cut into, the notice floats
-            // clear of the screen edge by the gap every other loose surface
-            // keeps. Attached, it is flush with the rail it grows out of.
-            readonly property int noticeBottomGap: frameThickness + Style.gapsOut
-            // Two owners, because the two channels are independent and the
-            // frame keeps a slot per owner: a volume chip in the corner and a
-            // notice on the bottom rail are two live pockets at once.
+            // clear of the screen edge by the same inset the chip keeps.
+            // Attached, it is flush with the rail it grows out of.
+            readonly property int noticeBottomGap: freeEdgeInset
+            // Two owners, because the two channels are independent:
+            // ChromeState keeps one entry per owner and FrameBorder holds a
+            // slot for each live one, so a volume chip in the corner and a
+            // notice on the bottom rail are two live pockets at once. Neither
+            // owner's publish or clear touches the other's pocket.
             readonly property string chromeOwner: "osd:" + modelData.name
             readonly property string noticeChromeOwner: "osd-notice:" + modelData.name
+
+            // An output's OSD window dies with the output; its pockets must
+            // not outlive it in ChromeState.
+            Component.onDestruction: {
+                if (root.shell && root.shell.chromeState) {
+                    root.shell.chromeState.clear(chromeOwner);
+                    root.shell.chromeState.clear(noticeChromeOwner);
+                }
+            }
 
             // Both cards are cut into the frame: the chip into the bottom-right
             // corner (attachBottom + attachRight), the notice into the bottom
@@ -129,7 +148,7 @@ Item {
                 if (!OsdModel.canPublishGeometry(panel.width, panel.height, systemCard.x, systemCard.y, systemCard.width, systemCard.height))
                     return ;
 
-                root.shell.chromeState.publish(chromeOwner, screen.name, systemCard.x, systemCard.y, systemCard.width, systemCard.height, false, true, true);
+                root.shell.chromeState.publish(chromeOwner, screen.name, systemCard.x, systemCard.y, systemCard.width, systemCard.height, false, true, true, systemCard.resizing);
             }
 
             function publishNoticeChrome() {
@@ -143,7 +162,7 @@ Item {
                 if (!OsdModel.canPublishGeometry(panel.width, panel.height, noticeCard.x, noticeCard.y, noticeCard.width, noticeCard.height))
                     return ;
 
-                root.shell.chromeState.publish(noticeChromeOwner, screen.name, noticeCard.x, noticeCard.y, noticeCard.width, noticeCard.height, false, false, true);
+                root.shell.chromeState.publish(noticeChromeOwner, screen.name, noticeCard.x, noticeCard.y, noticeCard.width, noticeCard.height, false, false, true, noticeCard.resizing);
             }
 
             // Detaching mid-OSD (a window went fullscreen while the chip was
@@ -225,6 +244,8 @@ Item {
                 joinRadius: panel.joinRadius
                 x: Math.round(parent.width - panel.frameThickness - panel.frameEdgeInset - width)
                 y: Math.round(parent.height - panel.frameThickness - panel.frameEdgeInset - height)
+                settledX: Math.round(parent.width - panel.frameThickness - panel.frameEdgeInset - targetWidth)
+                settledY: Math.round(parent.height - panel.frameThickness - panel.frameEdgeInset - targetHeight)
                 onXChanged: panel.publishChrome()
                 onYChanged: panel.publishChrome()
                 onWidthChanged: panel.publishChrome()
@@ -254,6 +275,10 @@ Item {
                 // Attached, the card is a pocket growing out of the bottom rail,
                 // so it sits flush against it; free-standing, it floats clear.
                 y: Math.round(parent.height - (panel.frameAttached ? panel.frameThickness : panel.noticeBottomGap) - height)
+                // Where it lands once a message change has finished easing;
+                // the content holds still there while the edges move.
+                settledX: Math.round((parent.width - targetWidth) / 2)
+                settledY: Math.round(parent.height - (panel.frameAttached ? panel.frameThickness : panel.noticeBottomGap) - targetHeight)
                 onXChanged: panel.publishNoticeChrome()
                 onYChanged: panel.publishNoticeChrome()
                 onWidthChanged: panel.publishNoticeChrome()

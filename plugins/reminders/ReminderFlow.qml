@@ -92,81 +92,62 @@ Item {
     }
   }
 
-  PanelWindow {
+  // The reminder card: Ui/OverlayCard owns the open/close construct beat, the
+  // shadow, and the eased resize, so this opens and closes like the launcher.
+  OverlayCard {
     id: panel
-    visible: root.opened
-    anchors { top: true; bottom: true; left: true; right: true }
-    color: "transparent"
+    shown: root.opened
     WlrLayershell.namespace: "omarchy-reminders"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    exclusionMode: ExclusionMode.Ignore
+    cardWidth: root.cardWidth
+    cardHeight: root.cardHeight
+    cardColor: root.background
+    borderSpec: root.borderSpec
+    radius: root.cornerRadius
+    padding: root.contentMargin
+    scrim: root.scrim
+    onOutsideClicked: root.dismiss()
 
-    Rectangle {
+    Item {
+      id: keyCatcher
       anchors.fill: parent
-      color: root.scrim
-    }
+      focus: true
 
-    MouseArea {
-      anchors.fill: parent
-      onClicked: root.dismiss()
-    }
-
-    BorderSurface {
-      id: card
-      width: root.cardWidth
-      height: root.cardHeight
-      radius: root.cornerRadius
-      anchors.centerIn: parent
-      color: root.background
-      borderSpec: root.borderSpec
-      shadow: true
-      padding: root.contentMargin
-
-      MouseArea { anchors.fill: parent; onClicked: {} }
-
-      Item {
-        id: keyCatcher
-        anchors.fill: parent
-        focus: true
-
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Escape) {
-            if (root.filterText) root.setFilter("")
-            else root.dismiss()
-            event.accepted = true
-          } else if (Util.editsFilter(event, root.filterText)) {
-            root.setFilter(Util.editedFilter(event, root.filterText))
-            event.accepted = true
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            root.submit()
-            event.accepted = true
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
-            root.setFilter(root.filterText + event.text)
-            event.accepted = true
-          }
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          if (root.filterText) root.setFilter("")
+          else root.dismiss()
+          event.accepted = true
+        } else if (Util.editsFilter(event, root.filterText)) {
+          root.setFilter(Util.editedFilter(event, root.filterText))
+          event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+          root.submit()
+          event.accepted = true
+        } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+          root.setFilter(root.filterText + event.text)
+          event.accepted = true
         }
       }
+    }
 
-      Item {
-        anchors.fill: parent
-        anchors.topMargin: card.contentTopInset
-        anchors.rightMargin: card.contentRightInset
-        anchors.bottomMargin: card.contentBottomInset
-        anchors.leftMargin: card.contentLeftInset
+    Item {
+      anchors.fill: parent
+      anchors.topMargin: panel.card.contentTopInset
+      anchors.rightMargin: panel.card.contentRightInset
+      anchors.bottomMargin: panel.card.contentBottomInset
+      anchors.leftMargin: panel.card.contentLeftInset
 
-        Text {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          text: root.filterText || (root.promptText + "...")
-          color: root.foreground
-          opacity: root.filterText ? 1 : 0.58
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.heading
-          elide: Text.ElideRight
-        }
+      Text {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.filterText || (root.promptText + "...")
+        color: root.foreground
+        opacity: root.filterText ? 1 : 0.58
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.heading
+        elide: Text.ElideRight
       }
     }
   }

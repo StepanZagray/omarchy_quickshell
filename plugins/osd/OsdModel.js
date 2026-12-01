@@ -48,6 +48,9 @@ function iconFor(name, percent) {
   if (n === "media-next" || n === "player-next") return "󰒭"
   if (n === "media-previous" || n === "player-previous") return "󰒮"
   if (n.length > 0) return name
+  // No icon named and no meter: a message-only notice carries no glyph. The
+  // percent ladder below is for unnamed meters only.
+  if (percent < 0) return ""
   if (percent <= 0) return ""
   if (percent <= 33) return ""
   if (percent <= 66) return ""
